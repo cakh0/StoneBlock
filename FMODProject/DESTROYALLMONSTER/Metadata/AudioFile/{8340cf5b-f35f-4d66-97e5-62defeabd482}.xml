@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<objects serializationModel="Studio.02.03.00">
+	<object class="AudioFile" id="{8340cf5b-f35f-4d66-97e5-62defeabd482}">
+		<property name="assetPath">
+			<value>Kaiju hit impact sounds (Showa).mp3</value>
+		</property>
+		<property name="isStreaming">
+			<value>true</value>
+		</property>
+		<property name="frequencyInKHz">
+			<value>48</value>
+		</property>
+		<property name="channelCount">
+			<value>2</value>
+		</property>
+		<property name="length">
+			<value>29.207999999999998</value>
+		</property>
+		<relationship name="masterAssetFolder">
+			<destination>{9b258a24-59f9-48a0-b03f-581c845c6dce}</destination>
+		</relationship>
+	</object>
+</objects>

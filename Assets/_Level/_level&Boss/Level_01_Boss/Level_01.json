@@ -1,0 +1,76 @@
+{
+  "levels": [
+    {
+      "levelIndex": 1,
+      "levelTitle": "STAGE 1: POACHED EGGS",
+      "backgroundName": "Poached Eggs Theme 1",
+      "bgmEventPath": "event:/BGM_Stage1",
+      "enemySpawnInterval": 1.1,
+      "enemiesToBoss": 8,
+      "boss": {
+        "bossName": "KING PIGZILLA",
+        "threatTitle": "THREAT LEVEL: KAIJU",
+        "bossColor": [1, 1, 1, 1],
+        "spriteScale": [2.0, 2.0, 1],
+        "mouthOffset": [-0.85, 0.05],
+        "shockwaveColor": [1, 0.88, 0.35, 0.95],
+        "maxHP": 3,
+        "fireInterval": 1.65,
+        "bulletSpeed": 5.5,
+        "parryChance": 0.55,
+        "roarEventPath": "event:/SFX_Boss01_Roar",
+        "shootEventPath": "event:/SFX_Boss01_Shoot",
+        "hitEventPath": "event:/SFX_Boss01_Hit",
+        "defeatEventPath": "event:/SFX_Boss01_Defeat"
+      }
+    },
+    {
+      "levelIndex": 2,
+      "levelTitle": "STAGE 2: CANDYLAND",
+      "backgroundName": "Candyland_Stage",
+      "bgmEventPath": "event:/BGM_Stage2",
+      "enemySpawnInterval": 0.9,
+      "enemiesToBoss": 12,
+      "boss": {
+        "bossName": "MECHA KING PIG",
+        "threatTitle": "THREAT LEVEL: TITAN",
+        "bossColor": [1, 1, 1, 1],
+        "spriteScale": [2.2, 2.2, 1],
+        "mouthOffset": [-0.9, 0.05],
+        "shockwaveColor": [0.95, 0.3, 0.6, 0.95],
+        "maxHP": 4,
+        "fireInterval": 1.45,
+        "bulletSpeed": 6.2,
+        "parryChance": 0.6,
+        "roarEventPath": "event:/SFX_Boss02_Roar",
+        "shootEventPath": "event:/SFX_Boss02_Shoot",
+        "hitEventPath": "event:/SFX_Boss02_Hit",
+        "defeatEventPath": "event:/SFX_Boss02_Defeat"
+      }
+    },
+    {
+      "levelIndex": 3,
+      "levelTitle": "STAGE 3: ORIENTAL FORTRESS",
+      "backgroundName": "Oriental_Stage",
+      "bgmEventPath": "event:/BGM_Stage3",
+      "enemySpawnInterval": 0.75,
+      "enemiesToBoss": 15,
+      "boss": {
+        "bossName": "SHOGUN DESTROYER",
+        "threatTitle": "THREAT LEVEL: APOCALYPSE",
+        "bossColor": [1, 1, 1, 1],
+        "spriteScale": [2.35, 2.35, 1],
+        "mouthOffset": [-0.95, 0.05],
+        "shockwaveColor": [1, 0.25, 0.2, 0.95],
+        "maxHP": 5,
+        "fireInterval": 1.3,
+        "bulletSpeed": 6.8,
+        "parryChance": 0.6,
+        "roarEventPath": "event:/SFX_Boss03_Roar",
+        "shootEventPath": "event:/SFX_Boss03_Shoot",
+        "hitEventPath": "event:/SFX_Boss03_Hit",
+        "defeatEventPath": "event:/SFX_Boss03_Defeat"
+      }
+    }
+  ]
+}

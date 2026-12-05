@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<objects serializationModel="Studio.02.03.00">
+	<object class="AudioFile" id="{d092fc2e-fa54-4ed0-befa-129054e26c0f}">
+		<property name="assetPath">
+			<value>Cuphead - Announcer Knockout Sound Effect.mp3</value>
+		</property>
+		<property name="frequencyInKHz">
+			<value>44.0999985</value>
+		</property>
+		<property name="channelCount">
+			<value>2</value>
+		</property>
+		<property name="length">
+			<value>4.0751020408163265</value>
+		</property>
+		<relationship name="masterAssetFolder">
+			<destination>{9b258a24-59f9-48a0-b03f-581c845c6dce}</destination>
+		</relationship>
+	</object>
+</objects>

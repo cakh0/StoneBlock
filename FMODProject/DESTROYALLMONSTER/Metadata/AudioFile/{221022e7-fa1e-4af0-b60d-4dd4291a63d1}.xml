@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<objects serializationModel="Studio.02.03.00">
+	<object class="AudioFile" id="{221022e7-fa1e-4af0-b60d-4dd4291a63d1}">
+		<property name="assetPath">
+			<value>Godzilla Defense Force warning sfx.mp3</value>
+		</property>
+		<property name="frequencyInKHz">
+			<value>48</value>
+		</property>
+		<property name="channelCount">
+			<value>2</value>
+		</property>
+		<property name="length">
+			<value>3.9359999999999999</value>
+		</property>
+		<relationship name="masterAssetFolder">
+			<destination>{9b258a24-59f9-48a0-b03f-581c845c6dce}</destination>
+		</relationship>
+	</object>
+</objects>

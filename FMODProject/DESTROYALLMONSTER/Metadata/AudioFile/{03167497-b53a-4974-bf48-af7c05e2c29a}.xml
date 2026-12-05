@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<objects serializationModel="Studio.02.03.00">
+	<object class="AudioFile" id="{03167497-b53a-4974-bf48-af7c05e2c29a}">
+		<property name="assetPath">
+			<value>Godzilla-1.0 Godzilla Suite III Godzilla Minus One (Original Motion Picture Soundtrack).mp3</value>
+		</property>
+		<property name="isStreaming">
+			<value>true</value>
+		</property>
+		<property name="frequencyInKHz">
+			<value>44.0999985</value>
+		</property>
+		<property name="channelCount">
+			<value>2</value>
+		</property>
+		<property name="length">
+			<value>107.88571428571429</value>
+		</property>
+		<relationship name="masterAssetFolder">
+			<destination>{9b258a24-59f9-48a0-b03f-581c845c6dce}</destination>
+		</relationship>
+	</object>
+</objects>
