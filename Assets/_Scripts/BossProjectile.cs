@@ -1,17 +1,26 @@
+using System.Collections.Generic;
 using UnityEngine;
+#if ENABLE_INPUT_SYSTEM
+using UnityEngine.InputSystem;
+#endif
 using FMODUnity;
 
 public class BossProjectile : MonoBehaviour
 {
+    private static readonly List<BossProjectile> ActiveProjectiles = new List<BossProjectile>(64);
+    private static Transform cachedPlayerRoot;
+    private static Transform cachedAirLane;
+    private static Transform cachedGroundLane;
+    private static float cachedAirHitZoneRadius = 1.85f;
+    private static float cachedGroundHitZoneRadius = 1.85f;
+    private static float cachedScreenLeftExitX = -12.8f;
+    private static bool sceneRefsCached = false;
+    private static int lastParryFrame = -1;
+
     private float speed;
     private bool isParryable;
     private bool isAirBullet;
-    private Transform playerRootTransform;
-    private Transform activePlayerTransform;
     private Transform bossTransform;
-    private Transform airLaneTransform;
-    private Transform groundLaneTransform;
-    private Transform laneHitZoneTransform;
     private BossController bossController;
     private KeyCode parryKey;
     private EventReference parrySfxEvent;
@@ -20,19 +29,76 @@ public class BossProjectile : MonoBehaviour
     [Tooltip("Tự động lấy theo Great Range của HitZone nếu có, hoặc dùng giá trị này")]
     public float hitZoneParryRadius = 1.85f;
 
-    [Header("Vùng va chạm gây mất máu với thân Player")]
-    public float hitThresholdX = 0.45f;
-    public float hitThresholdY = 0.55f;
+    [Header("Vùng va chạm trực tiếp với thân Player")]
+    public float hitThresholdX = 0.65f;
+    [Tooltip("Đủ rộng để khớp khoảng cách từ tâm chân Player lên tâm làn đạn")]
+    public float hitThresholdY = 1.75f;
 
     [Header("Cho phép Parry đạn hồng")]
     public bool allowParry = true;
 
-    private static int lastParryFrame = -1;
-
     private bool isReflected = false;
-    private bool hasHitPlayer = false;
-    private bool hasPassedPlayer = false;
+    private bool hasResolved = false;
     private SpriteRenderer spriteRenderer;
+
+    void OnEnable()
+    {
+        if (!ActiveProjectiles.Contains(this))
+        {
+            ActiveProjectiles.Add(this);
+        }
+    }
+
+    void OnDisable()
+    {
+        ActiveProjectiles.Remove(this);
+    }
+
+    public static void ResetSceneCache()
+    {
+        sceneRefsCached = false;
+        cachedPlayerRoot = null;
+        cachedAirLane = null;
+        cachedGroundLane = null;
+        ActiveProjectiles.Clear();
+    }
+
+    private static void EnsureSceneRefsCached()
+    {
+        if (sceneRefsCached && cachedPlayerRoot != null) return;
+
+        GameObject pObj = GameObject.Find("Player");
+        if (pObj != null) cachedPlayerRoot = pObj.transform;
+
+        GameObject airHz = GameObject.Find("HitZone_Air") ?? GameObject.Find("Air_Spawn");
+        if (airHz != null)
+        {
+            cachedAirLane = airHz.transform;
+            if (airHz.TryGetComponent<HitZone>(out HitZone hz))
+                cachedAirHitZoneRadius = hz.greatRange;
+        }
+
+        GameObject groundHz = GameObject.Find("HitZone_Ground") ?? GameObject.Find("Ground_Spawn");
+        if (groundHz != null)
+        {
+            cachedGroundLane = groundHz.transform;
+            if (groundHz.TryGetComponent<HitZone>(out HitZone hz))
+                cachedGroundHitZoneRadius = hz.greatRange;
+        }
+
+        Camera cam = Camera.main;
+        if (cam != null && cam.orthographic)
+        {
+            float halfWidth = cam.orthographicSize * cam.aspect;
+            cachedScreenLeftExitX = Mathf.Min(-12.8f, cam.transform.position.x - halfWidth - 1.5f);
+        }
+        else
+        {
+            cachedScreenLeftExitX = -12.8f;
+        }
+
+        sceneRefsCached = true;
+    }
 
     public void Initialize(
         float moveSpeed,
@@ -45,40 +111,43 @@ public class BossProjectile : MonoBehaviour
         EventReference sfxEvent,
         bool spawnedOnAirLane = false)
     {
+        EnsureSceneRefsCached();
+
+        if (player != null) cachedPlayerRoot = player;
+
         if (TryGetComponent<EnemyMovement>(out EnemyMovement leftoverEnemyMove))
         {
             Destroy(leftoverEnemyMove);
         }
 
-        foreach (Collider2D col in GetComponentsInChildren<Collider2D>())
+        Collider2D[] cols = GetComponentsInChildren<Collider2D>();
+        for (int i = 0; i < cols.Length; i++)
         {
-            col.enabled = false;
+            cols[i].enabled = false;
         }
 
         speed = moveSpeed;
         isParryable = allowParry && canParry;
-        isAirBullet = spawnedOnAirLane;
-        playerRootTransform = player != null ? player : GameObject.Find("Player")?.transform;
-        activePlayerTransform = ResolveActivePlayerTransform(playerRootTransform);
         bossTransform = boss;
         bossController = controller;
         parryKey = assignedParryKey;
         parrySfxEvent = sfxEvent;
 
-        string hitZoneName = isAirBullet ? "HitZone_Air" : "HitZone_Ground";
-        GameObject hzObj = GameObject.Find(hitZoneName);
-        if (hzObj != null)
+        isReflected = false;
+        hasResolved = false;
+
+        if (cachedAirLane != null && cachedGroundLane != null)
         {
-            laneHitZoneTransform = hzObj.transform;
-            HitZone hzScript = hzObj.GetComponent<HitZone>();
-            if (hzScript != null)
-            {
-                hitZoneParryRadius = hzScript.greatRange;
-            }
+            float distToAir = Mathf.Abs(transform.position.y - cachedAirLane.position.y);
+            float distToGround = Mathf.Abs(transform.position.y - cachedGroundLane.position.y);
+            isAirBullet = distToAir < distToGround;
+        }
+        else
+        {
+            isAirBullet = spawnedOnAirLane;
         }
 
-        airLaneTransform = GameObject.Find("HitZone_Air")?.transform ?? GameObject.Find("Air_Spawn")?.transform;
-        groundLaneTransform = GameObject.Find("HitZone_Ground")?.transform ?? GameObject.Find("Ground_Spawn")?.transform;
+        hitZoneParryRadius = isAirBullet ? cachedAirHitZoneRadius : cachedGroundHitZoneRadius;
 
         spriteRenderer = GetComponentInChildren<SpriteRenderer>();
         if (spriteRenderer != null)
@@ -104,27 +173,27 @@ public class BossProjectile : MonoBehaviour
         }
     }
 
-    private Transform ResolveActivePlayerTransform(Transform rootPlayer)
+    private bool IsParryInputPressed()
     {
-        if (rootPlayer == null)
-        {
-            GameObject pObj = GameObject.Find("Player");
-            if (pObj != null) rootPlayer = pObj.transform;
-        }
-        if (rootPlayer == null) return null;
+        if (MobileTouchInput.GetLaneDown(isAirBullet)) return true;
 
-        SpriteRenderer rootSr = rootPlayer.GetComponent<SpriteRenderer>();
-        if (rootSr != null && rootSr.enabled) return rootPlayer;
-
-        foreach (SpriteRenderer sr in rootPlayer.GetComponentsInChildren<SpriteRenderer>())
+#if ENABLE_INPUT_SYSTEM
+        if (Keyboard.current != null)
         {
-            if (sr != null && sr.enabled) return sr.transform;
+            if (parryKey == KeyCode.F && Keyboard.current.fKey.wasPressedThisFrame) return true;
+            if (parryKey == KeyCode.J && Keyboard.current.jKey.wasPressedThisFrame) return true;
         }
-        return rootPlayer;
+#endif
+#if ENABLE_LEGACY_INPUT_MANAGER
+        if (Input.GetKeyDown(parryKey)) return true;
+#endif
+        return false;
     }
 
     void Update()
     {
+        if (hasResolved) return;
+
         if (isReflected)
         {
             HandleReflectedMovement();
@@ -133,22 +202,32 @@ public class BossProjectile : MonoBehaviour
 
         transform.position += Vector3.left * (speed * Time.deltaTime);
 
-        if (activePlayerTransform == null)
+        if (!sceneRefsCached || cachedPlayerRoot == null)
         {
-            activePlayerTransform = ResolveActivePlayerTransform(playerRootTransform);
+            EnsureSceneRefsCached();
         }
 
-        if (activePlayerTransform != null && !hasHitPlayer && !hasPassedPlayer)
+        if (cachedPlayerRoot != null)
         {
-            Vector3 playerPos = activePlayerTransform.position;
+            Vector3 playerPos = cachedPlayerRoot.position;
 
-            // Tâm bắt Parry nằm đúng tại vòng tròn HitZone_Air hoặc HitZone_Ground
-            float hitZoneX = laneHitZoneTransform != null
-                ? laneHitZoneTransform.position.x
-                : (playerPos.x + 1.8f);
+            bool isSameLane = true;
+            float hitZoneX = playerPos.x + 1.8f;
 
-            // 1. Chỉ cho phép Parry khi đạn nằm bên trong bán kính vòng tròn HitZone và chưa Parry viên nào khác trong frame này
-            if (allowParry && isParryable && lastParryFrame != Time.frameCount && Input.GetKeyDown(parryKey))
+            if (cachedAirLane != null && cachedGroundLane != null)
+            {
+                isAirBullet = Mathf.Abs(transform.position.y - cachedAirLane.position.y) <
+                              Mathf.Abs(transform.position.y - cachedGroundLane.position.y);
+
+                bool playerInAir = Mathf.Abs(playerPos.y - cachedAirLane.position.y) <
+                                   Mathf.Abs(playerPos.y - cachedGroundLane.position.y);
+
+                isSameLane = (playerInAir == isAirBullet);
+                hitZoneX = isAirBullet ? cachedAirLane.position.x : cachedGroundLane.position.x;
+            }
+
+            // 1. Đạn Parry: bấm đúng lúc trong vùng HitZone để phản đòn về Boss
+            if (isParryable && lastParryFrame != Time.frameCount && IsParryInputPressed())
             {
                 float distToHitZoneX = Mathf.Abs(transform.position.x - hitZoneX);
                 if (distToHitZoneX <= hitZoneParryRadius && IsClosestParryableToHitZone(hitZoneX))
@@ -159,50 +238,37 @@ public class BossProjectile : MonoBehaviour
                 }
             }
 
-            // 2. Đạn đã bay qua sau lưng Player -> đánh dấu né thành công
-            if (transform.position.x < playerPos.x - hitThresholdX)
-            {
-                hasPassedPlayer = true;
-            }
-            else
-            {
-                // 3. Kiểm tra va chạm gây mất máu khi cùng làn với Player
-                bool isSameLane = true;
-                if (airLaneTransform != null && groundLaneTransform != null)
-                {
-                    bool playerInAir = Mathf.Abs(playerPos.y - airLaneTransform.position.y) <
-                                       Mathf.Abs(playerPos.y - groundLaneTransform.position.y);
-                    isSameLane = (playerInAir == isAirBullet);
-                }
+            // 2. Chạm trực tiếp vào Player (cùng làn) -> trừ 1 HP và biến mất ngay
+            float distX = Mathf.Abs(transform.position.x - playerPos.x);
+            float distY = Mathf.Abs(transform.position.y - playerPos.y);
 
-                float distX = Mathf.Abs(transform.position.x - playerPos.x);
-                float distY = Mathf.Abs(transform.position.y - playerPos.y);
-
-                if (isSameLane && distX <= hitThresholdX && distY <= hitThresholdY)
-                {
-                    hasHitPlayer = true;
-                    ApplyDamageToPlayer();
-                    Destroy(gameObject);
-                    return;
-                }
+            if (isSameLane && distX <= hitThresholdX && distY <= hitThresholdY)
+            {
+                hasResolved = true;
+                if (spriteRenderer != null) spriteRenderer.enabled = false;
+                ApplyDamageToPlayer();
+                Destroy(gameObject);
+                return;
             }
         }
 
-        if (transform.position.x < -12f)
+        // 3. Nếu người chơi né được (không chạm Player) -> bay khuất khỏi màn hình 20:9 rồi biến mất
+        if (transform.position.x <= cachedScreenLeftExitX)
         {
+            hasResolved = true;
             Destroy(gameObject);
         }
     }
 
     private bool IsClosestParryableToHitZone(float hitZoneX)
     {
-        BossProjectile[] allBullets = FindObjectsByType<BossProjectile>(FindObjectsSortMode.None);
         float myDist = Mathf.Abs(transform.position.x - hitZoneX);
 
-        foreach (BossProjectile other in allBullets)
+        for (int i = 0; i < ActiveProjectiles.Count; i++)
         {
+            BossProjectile other = ActiveProjectiles[i];
             if (other == null || other == this) continue;
-            if (other.isReflected || other.hasHitPlayer || !other.isParryable) continue;
+            if (other.isReflected || other.hasResolved || !other.isParryable) continue;
             if (other.isAirBullet != this.isAirBullet) continue;
 
             float otherDist = Mathf.Abs(other.transform.position.x - hitZoneX);
@@ -220,9 +286,9 @@ public class BossProjectile : MonoBehaviour
         {
             PlayerHealth.Instance.TakeDamage(1);
         }
-        else if (playerRootTransform != null)
+        else if (cachedPlayerRoot != null)
         {
-            PlayerHealth ph = playerRootTransform.GetComponentInChildren<PlayerHealth>();
+            PlayerHealth ph = cachedPlayerRoot.GetComponentInChildren<PlayerHealth>();
             if (ph != null) ph.TakeDamage(1);
         }
     }
@@ -258,6 +324,7 @@ public class BossProjectile : MonoBehaviour
     {
         if (bossTransform == null)
         {
+            hasResolved = true;
             Destroy(gameObject);
             return;
         }
@@ -269,10 +336,12 @@ public class BossProjectile : MonoBehaviour
 
         if (Vector3.Distance(transform.position, bossTransform.position) < 0.9f)
         {
+            hasResolved = true;
             if (bossController != null)
             {
                 bossController.TakeBossDamage(1);
             }
+            if (spriteRenderer != null) spriteRenderer.enabled = false;
             Destroy(gameObject);
         }
     }

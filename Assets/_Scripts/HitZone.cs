@@ -98,7 +98,8 @@ public class HitZone : MonoBehaviour
         if (GameFlowManager.Instance != null && !GameFlowManager.Instance.isPlaying)
             return;
 
-        if (Input.GetKeyDown(hitKey))
+        // Nhận cả phím (F/J) lẫn chạm nửa màn hình trái (Air) / phải (Ground)
+        if (Input.GetKeyDown(hitKey) || MobileTouchInput.GetLaneDown(isAirLane))
         {
             CheckHit();
         }
@@ -172,7 +173,7 @@ public class HitZone : MonoBehaviour
         }
         else
         {
-            // Hiệu ứng phản hồi khi bấm phím tại HitZone dù chưa trúng quái
+            // Hiệu ứng phản hồi khi chạm/bấm tại HitZone dù chưa trúng quái
             Color tapColor = isAirLane ? new Color(0.35f, 0.9f, 1f, 1f) : new Color(1f, 0.85f, 0.35f, 1f);
             TriggerZoneVisualPulse(tapColor, 1.18f);
         }

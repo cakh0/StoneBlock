@@ -1,4 +1,6 @@
+using System;
 using System.Collections.Generic;
+using System.Reflection;
 using UnityEngine;
 using TMPro;
 
@@ -11,11 +13,28 @@ public class Spawner : MonoBehaviour
     public bool randomBossSelection = true;
     public bool avoidSameBossTwice = true;
 
+    [Header("Vị trí Spawn Boss")]
+    [Tooltip("Để trống sẽ tự sinh Boss ngoài mép phải 20:9 và ngang mặt đất với Ground_Spawn")]
+    public Transform bossSpawnPoint;
+    [Tooltip("Tinh chỉnh cao/thấp thêm cho Boss nếu cần")]
+    public float bossSpawnOffsetY = 0f;
+
     [Header("Tham chiếu Prefab Creeps & Vị trí Spawn")]
     public GameObject normalEnemyPrefab;
     public GameObject holdEnemyPrefab;
     public Transform groundSpawnPoint;
     public Transform airSpawnPoint;
+
+    [Header("Tự động căn chỉnh vị trí Spawn cho khung hình 20:9")]
+    [Tooltip("Tự động đẩy điểm spawn quái ra ngoài rìa phải màn hình 20:9")]
+    public bool autoAdjustSpawnForScreenRatio = true;
+    [Tooltip("Khoảng cách nằm ngoài mép phải camera (đơn vị World)")]
+    public float rightOffscreenPadding = 1.6f;
+    [Tooltip("Tự động căn trục Y của điểm spawn thẳng hàng với vòng tròn HitZone")]
+    public bool syncSpawnYWithHitZone = true;
+
+    [Header("Tắt bóng cho Enemy_Tap / quái sinh ra")]
+    public bool disableShadowOnSpawnedEnemies = true;
 
     [Header("Cài đặt Spawn Creeps (Endless)")]
     public bool useAutoGenerate = true;
@@ -35,31 +54,47 @@ public class Spawner : MonoBehaviour
     [Tooltip("Hiển thị thêm chỉ số tốc độ (SPD x1.25) lên thanh thông báo Wave")]
     public bool showSpeedOnWaveUI = true;
 
-    [Header("Cân bằng nhịp độ & Số Creeps gọi Boss")]
+    [Header("Cân bằng nhịp độ & Ngưỡng Combo gọi Boss (Tối đa 60)")]
     public float startDelay = 0.8f;
     public float initialSpawnInterval = 0.62f;
     public float minSpawnInterval = 0.26f;
     public float spawnAccelerationPerWave = 0.08f;
     public float holdNoteExtraDelay = 0.35f;
-    public int enemiesToBoss = 15;
-    public int extraEnemiesPerWave = 4;
+
+    [Tooltip("Số Combo cần đạt để gọi Boss đầu tiên (Wave 1)")]
+    [Range(5, 60)] public int baseComboToBoss = 15;
+    [Tooltip("Số Combo tăng thêm cho mỗi Wave sau khi hạ Boss (VD: 15 -> 25 -> 35 -> 45 -> 55 -> 60)")]
+    [Range(1, 30)] public int extraComboPerWave = 10;
+    [Tooltip("Trần Combo tối đa để gọi Boss (không vượt quá 60)")]
+    [Range(10, 60)] public int maxComboToBoss = 60;
+    [Tooltip("Số quái thường tối thiểu cần đánh ở Wave mới trước khi Boss kế tiếp xuất hiện")]
+    [Range(0, 20)] public int minCreepsBeforeBoss = 3;
+
     public int healOnBossDefeat = 1;
 
     [Header("UI Hiển thị tiến độ Wave")]
     public TextMeshProUGUI levelText;
 
     public float CurrentEnemySpeedMultiplier { get; private set; } = 1f;
+    public int CurrentRequiredCombo => currentComboRequired;
 
     private int currentWaveIndex = 0;
     private int lastBossPrefabIndex = -1;
     private float currentBaseInterval;
-    private int currentEnemiesRequired;
+    private int currentComboRequired;
+    private int waveStartCombo = 0;
     private int enemiesKilledCount = 0;
     private float spawnTimer;
     private float activeEndlessTime = 0f;
     private float lastUiSpeedDisplayed = 1f;
+    private int lastComboDisplayed = -1;
     private bool isSpawning = false;
     private bool isBossWaveActive = false;
+
+    private ScoreManager cachedScoreManager;
+    private Func<int> comboGetter;
+    private GameObject cleanNormalTemplate;
+    private GameObject cleanHoldTemplate;
 
     void Awake()
     {
@@ -68,27 +103,160 @@ public class Spawner : MonoBehaviour
 
     void Start()
     {
-        if (groundSpawnPoint == null)
-        {
-            GameObject gObj = GameObject.Find("Ground_Spawn");
-            if (gObj != null) groundSpawnPoint = gObj.transform;
-        }
-        if (airSpawnPoint == null)
-        {
-            GameObject aObj = GameObject.Find("Air_Spawn");
-            if (aObj != null) airSpawnPoint = aObj.transform;
-        }
+        ResolveSpawnPoints();
+        AlignSpawnPointsToScreenAndHitZone();
+        ResolveScoreManagerComboGetter();
+        PrepareCleanEnemyTemplates();
 
         currentWaveIndex = 0;
         lastBossPrefabIndex = -1;
+        waveStartCombo = 0;
         activeEndlessTime = 0f;
         CurrentEnemySpeedMultiplier = 1f;
         lastUiSpeedDisplayed = 1f;
+        lastComboDisplayed = -1;
         spawnTimer = startDelay;
         isSpawning = true;
         isBossWaveActive = false;
 
         PrepareNextWave(currentWaveIndex);
+    }
+
+    private void ResolveSpawnPoints()
+    {
+        if (groundSpawnPoint == null)
+        {
+            GameObject gObj = GameObject.Find("Ground_Spawn") ?? GameObject.Find("Spawn_Ground");
+            if (gObj != null) groundSpawnPoint = gObj.transform;
+        }
+
+        if (airSpawnPoint == null)
+        {
+            GameObject aObj = GameObject.Find("Air_Spawn") ?? GameObject.Find("Spawn_Air");
+            if (aObj != null) airSpawnPoint = aObj.transform;
+        }
+
+        if (bossSpawnPoint == null)
+        {
+            GameObject bObj = GameObject.Find("Boss_Spawn") ?? GameObject.Find("Spawn_Boss");
+            if (bObj != null) bossSpawnPoint = bObj.transform;
+        }
+    }
+
+    private void AlignSpawnPointsToScreenAndHitZone()
+    {
+        if (syncSpawnYWithHitZone)
+        {
+            Transform groundHz = null;
+            Transform airHz = null;
+
+            GameObject gHzObj = GameObject.Find("HitZone_Ground");
+            GameObject aHzObj = GameObject.Find("HitZone_Air");
+            if (gHzObj != null) groundHz = gHzObj.transform;
+            if (aHzObj != null) airHz = aHzObj.transform;
+
+            if (groundHz == null || airHz == null)
+            {
+                GameObject hitZoneParent = GameObject.Find("HitZone");
+                if (hitZoneParent != null && hitZoneParent.transform.childCount >= 2)
+                {
+                    Transform c0 = hitZoneParent.transform.GetChild(0);
+                    Transform c1 = hitZoneParent.transform.GetChild(1);
+                    if (c0.position.y >= c1.position.y)
+                    {
+                        airHz = c0;
+                        groundHz = c1;
+                    }
+                    else
+                    {
+                        airHz = c1;
+                        groundHz = c0;
+                    }
+                }
+            }
+
+            if (groundSpawnPoint != null && groundHz != null)
+            {
+                Vector3 pos = groundSpawnPoint.position;
+                pos.y = groundHz.position.y;
+                groundSpawnPoint.position = pos;
+            }
+
+            if (airSpawnPoint != null && airHz != null)
+            {
+                Vector3 pos = airSpawnPoint.position;
+                pos.y = airHz.position.y;
+                airSpawnPoint.position = pos;
+            }
+        }
+
+        if (autoAdjustSpawnForScreenRatio)
+        {
+            Camera cam = Camera.main;
+            if (cam != null && cam.orthographic)
+            {
+                float halfWidth = cam.orthographicSize * cam.aspect;
+                float targetRightX = cam.transform.position.x + halfWidth + Mathf.Max(0.5f, rightOffscreenPadding);
+
+                if (groundSpawnPoint != null)
+                {
+                    Vector3 pos = groundSpawnPoint.position;
+                    pos.x = targetRightX;
+                    groundSpawnPoint.position = pos;
+                }
+
+                if (airSpawnPoint != null)
+                {
+                    Vector3 pos = airSpawnPoint.position;
+                    pos.x = targetRightX;
+                    airSpawnPoint.position = pos;
+                }
+            }
+        }
+    }
+
+    private void PrepareCleanEnemyTemplates()
+    {
+        if (!disableShadowOnSpawnedEnemies) return;
+
+        if (normalEnemyPrefab != null && normalEnemyPrefab.GetComponentInChildren<CharacterShadow>(true) != null)
+        {
+            cleanNormalTemplate = CreateShadowlessTemplate(normalEnemyPrefab, "CleanNormalEnemyTemplate");
+        }
+
+        if (holdEnemyPrefab != null && holdEnemyPrefab.GetComponentInChildren<CharacterShadow>(true) != null)
+        {
+            cleanHoldTemplate = CreateShadowlessTemplate(holdEnemyPrefab, "CleanHoldEnemyTemplate");
+        }
+    }
+
+    private GameObject CreateShadowlessTemplate(GameObject sourcePrefab, string templateName)
+    {
+        GameObject template = Instantiate(sourcePrefab, new Vector3(9999f, 9999f, 0f), Quaternion.identity);
+        template.name = templateName;
+
+        CharacterShadow[] shadows = template.GetComponentsInChildren<CharacterShadow>(true);
+        for (int i = 0; i < shadows.Length; i++)
+        {
+            if (shadows[i] != null)
+            {
+                shadows[i].enabled = false;
+                Destroy(shadows[i]);
+            }
+        }
+
+        string prefix = templateName + "_Shadow_";
+        GameObject[] rootObjects = gameObject.scene.GetRootGameObjects();
+        for (int i = 0; i < rootObjects.Length; i++)
+        {
+            if (rootObjects[i] != null && rootObjects[i].name.StartsWith(prefix, StringComparison.Ordinal))
+            {
+                Destroy(rootObjects[i]);
+            }
+        }
+
+        template.SetActive(false);
+        return template;
     }
 
     void Update()
@@ -97,17 +265,48 @@ public class Spawner : MonoBehaviour
         if (GameFlowManager.Instance != null && !GameFlowManager.Instance.isPlaying) return;
         if (isBossWaveActive) return;
 
-        activeEndlessTime += Time.deltaTime;
+        float dt = Time.deltaTime;
+        activeEndlessTime += dt;
         UpdateEndlessSpeedScaling();
 
-        spawnTimer -= Time.deltaTime;
+        int waveCombo = GetWaveComboProgress();
+        if (waveCombo != lastComboDisplayed)
+        {
+            lastComboDisplayed = waveCombo;
+            UpdateWaveUI();
+        }
+
+        if (waveCombo >= currentComboRequired && enemiesKilledCount >= minCreepsBeforeBoss)
+        {
+            SpawnRandomBoss();
+            return;
+        }
+
+        spawnTimer -= dt;
         if (spawnTimer <= 0f)
         {
             SpawnRandomWave();
-            // Tự rút ngắn nhẹ khoảng cách sinh quái khi tốc độ tăng cao để giữ nhịp đều
             float intervalScale = Mathf.Lerp(1f, 0.72f, Mathf.InverseLerp(1f, maxSpeedMultiplier, CurrentEnemySpeedMultiplier));
-            spawnTimer = currentBaseInterval * intervalScale * Random.Range(0.82f, 1.08f);
+            spawnTimer = currentBaseInterval * intervalScale * UnityEngine.Random.Range(0.82f, 1.08f);
         }
+    }
+
+    public int CalculateRequiredComboForWave(int waveIdx)
+    {
+        int cappedMax = Mathf.Clamp(maxComboToBoss, 1, 60);
+        int baseVal = Mathf.Clamp(baseComboToBoss, 1, cappedMax);
+        int step = Mathf.Max(0, extraComboPerWave);
+        return Mathf.Clamp(baseVal + (Mathf.Max(0, waveIdx) * step), 1, cappedMax);
+    }
+
+    private int GetWaveComboProgress()
+    {
+        int liveCombo = GetCurrentPlayerCombo();
+        if (liveCombo < waveStartCombo)
+        {
+            waveStartCombo = liveCombo;
+        }
+        return Mathf.Max(0, liveCombo - waveStartCombo);
     }
 
     private void UpdateEndlessSpeedScaling()
@@ -122,7 +321,7 @@ public class Spawner : MonoBehaviour
         float waveBonus = currentWaveIndex * speedIncreasePerWave;
         CurrentEnemySpeedMultiplier = Mathf.Clamp(1f + timeBonus + waveBonus, 1f, maxSpeedMultiplier);
 
-        if (showSpeedOnWaveUI && Mathf.Abs(CurrentEnemySpeedMultiplier - lastUiSpeedDisplayed) >= 0.05f)
+        if (showSpeedOnWaveUI && Mathf.Abs(CurrentEnemySpeedMultiplier - lastUiSpeedDisplayed) >= 0.1f)
         {
             lastUiSpeedDisplayed = CurrentEnemySpeedMultiplier;
             UpdateWaveUI();
@@ -131,9 +330,12 @@ public class Spawner : MonoBehaviour
 
     private void PrepareNextWave(int waveIdx)
     {
+        waveStartCombo = GetCurrentPlayerCombo();
         enemiesKilledCount = 0;
-        currentEnemiesRequired = enemiesToBoss + (waveIdx * extraEnemiesPerWave);
+        currentComboRequired = CalculateRequiredComboForWave(waveIdx);
         currentBaseInterval = Mathf.Max(minSpawnInterval, initialSpawnInterval - (waveIdx * spawnAccelerationPerWave));
+        lastComboDisplayed = 0;
+        lastUiSpeedDisplayed = CurrentEnemySpeedMultiplier;
         UpdateEndlessSpeedScaling();
         UpdateWaveUI();
     }
@@ -143,12 +345,36 @@ public class Spawner : MonoBehaviour
         if (isBossWaveActive) return;
 
         enemiesKilledCount++;
+        int waveCombo = GetWaveComboProgress();
+        lastComboDisplayed = waveCombo;
         UpdateWaveUI();
 
-        if (enemiesKilledCount >= currentEnemiesRequired)
+        if (waveCombo >= currentComboRequired && enemiesKilledCount >= minCreepsBeforeBoss)
         {
             SpawnRandomBoss();
         }
+    }
+
+    private Vector3 GetBossSpawnPosition()
+    {
+        if (bossSpawnPoint != null)
+        {
+            return bossSpawnPoint.position + new Vector3(0f, bossSpawnOffsetY, 0f);
+        }
+
+        float spawnX = 13.5f;
+        if (autoAdjustSpawnForScreenRatio)
+        {
+            Camera cam = Camera.main;
+            if (cam != null && cam.orthographic)
+            {
+                float halfWidth = cam.orthographicSize * cam.aspect;
+                spawnX = Mathf.Max(13.5f, cam.transform.position.x + halfWidth + 2.5f);
+            }
+        }
+
+        float groundY = groundSpawnPoint != null ? groundSpawnPoint.position.y : -2.2f;
+        return new Vector3(spawnX, groundY + bossSpawnOffsetY, 0f);
     }
 
     private void SpawnRandomBoss()
@@ -162,7 +388,7 @@ public class Spawner : MonoBehaviour
         isBossWaveActive = true;
         if (levelText != null)
         {
-            levelText.text = $"WAVE {currentWaveIndex + 1} - BOSS FIGHT!";
+            levelText.text = $"WAVE {currentWaveIndex + 1} - BOSS #{currentWaveIndex + 1}!";
         }
 
         int chosenIndex = 0;
@@ -170,10 +396,10 @@ public class Spawner : MonoBehaviour
         {
             if (randomBossSelection)
             {
-                chosenIndex = Random.Range(0, bossPrefabs.Count);
+                chosenIndex = UnityEngine.Random.Range(0, bossPrefabs.Count);
                 if (avoidSameBossTwice && chosenIndex == lastBossPrefabIndex)
                 {
-                    chosenIndex = (chosenIndex + Random.Range(1, bossPrefabs.Count)) % bossPrefabs.Count;
+                    chosenIndex = (chosenIndex + UnityEngine.Random.Range(1, bossPrefabs.Count)) % bossPrefabs.Count;
                 }
             }
             else
@@ -187,7 +413,8 @@ public class Spawner : MonoBehaviour
 
         if (selectedPrefab != null)
         {
-            BossController activeBoss = Instantiate(selectedPrefab, new Vector3(13.5f, 0f, 0f), Quaternion.identity);
+            Vector3 spawnPos = GetBossSpawnPosition();
+            BossController activeBoss = Instantiate(selectedPrefab, spawnPos, Quaternion.identity);
             activeBoss.spawner = this;
             activeBoss.StartBossFight(currentWaveIndex);
         }
@@ -197,29 +424,78 @@ public class Spawner : MonoBehaviour
     {
         if (levelText == null) return;
 
+        int waveCombo = Mathf.Min(GetWaveComboProgress(), currentComboRequired);
+
         if (showSpeedOnWaveUI && enableEndlessSpeedScaling)
         {
-            levelText.text = $"WAVE {currentWaveIndex + 1} | CREEPS: {enemiesKilledCount}/{currentEnemiesRequired} | SPD x{CurrentEnemySpeedMultiplier:F2}";
+            levelText.text = $"WAVE {currentWaveIndex + 1} | COMBO: {waveCombo}/{currentComboRequired} | SPD x{CurrentEnemySpeedMultiplier:F2}";
         }
         else
         {
-            levelText.text = $"WAVE {currentWaveIndex + 1} | CREEPS: {enemiesKilledCount}/{currentEnemiesRequired}";
+            levelText.text = $"WAVE {currentWaveIndex + 1} | COMBO: {waveCombo}/{currentComboRequired}";
         }
+    }
+
+    private void ResolveScoreManagerComboGetter()
+    {
+        cachedScoreManager = ScoreManager.Instance != null
+            ? ScoreManager.Instance
+            : FindFirstObjectByType<ScoreManager>();
+
+        if (cachedScoreManager == null)
+        {
+            comboGetter = null;
+            return;
+        }
+
+        Type t = cachedScoreManager.GetType();
+        BindingFlags flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
+        string[] candidateNames = { "CurrentCombo", "Combo", "currentCombo", "combo", "comboCount", "currentStreak" };
+
+        foreach (string name in candidateNames)
+        {
+            PropertyInfo prop = t.GetProperty(name, flags);
+            if (prop != null && prop.PropertyType == typeof(int) && prop.GetGetMethod(true) != null)
+            {
+                comboGetter = (Func<int>)Delegate.CreateDelegate(typeof(Func<int>), cachedScoreManager, prop.GetGetMethod(true));
+                return;
+            }
+
+            FieldInfo field = t.GetField(name, flags);
+            if (field != null && field.FieldType == typeof(int))
+            {
+                FieldInfo capturedField = field;
+                ScoreManager capturedTarget = cachedScoreManager;
+                comboGetter = () => (int)capturedField.GetValue(capturedTarget);
+                return;
+            }
+        }
+
+        comboGetter = null;
+    }
+
+    private int GetCurrentPlayerCombo()
+    {
+        if (cachedScoreManager == null || comboGetter == null)
+        {
+            ResolveScoreManagerComboGetter();
+        }
+        return comboGetter != null ? comboGetter() : 0;
     }
 
     private void SpawnRandomWave()
     {
         if (normalEnemyPrefab == null) return;
 
-        if (Random.value < doubleLaneChance)
+        if (UnityEngine.Random.value < doubleLaneChance)
         {
             SpawnAtLane(groundSpawnPoint, false);
             SpawnAtLane(airSpawnPoint, false);
             return;
         }
 
-        Transform chosenLane = (Random.value < 0.5f) ? groundSpawnPoint : airSpawnPoint;
-        bool spawnHold = (holdEnemyPrefab != null) && (Random.value < holdNoteChance);
+        Transform chosenLane = (UnityEngine.Random.value < 0.5f) ? groundSpawnPoint : airSpawnPoint;
+        bool spawnHold = (holdEnemyPrefab != null) && (UnityEngine.Random.value < holdNoteChance);
 
         SpawnAtLane(chosenLane, spawnHold);
 
@@ -233,10 +509,18 @@ public class Spawner : MonoBehaviour
     {
         if (spawnPoint == null) return;
 
-        GameObject prefabToSpawn = (isHold && holdEnemyPrefab != null) ? holdEnemyPrefab : normalEnemyPrefab;
-        if (prefabToSpawn == null) return;
+        GameObject templateToUse = isHold
+            ? (cleanHoldTemplate != null ? cleanHoldTemplate : holdEnemyPrefab)
+            : (cleanNormalTemplate != null ? cleanNormalTemplate : normalEnemyPrefab);
 
-        GameObject enemyObj = Instantiate(prefabToSpawn, spawnPoint.position, Quaternion.identity);
+        if (templateToUse == null) return;
+
+        GameObject enemyObj = Instantiate(templateToUse, spawnPoint.position, Quaternion.identity);
+        if (!enemyObj.activeSelf)
+        {
+            enemyObj.SetActive(true);
+        }
+
         EnemyMovement movement = enemyObj.GetComponent<EnemyMovement>();
         if (movement != null)
         {

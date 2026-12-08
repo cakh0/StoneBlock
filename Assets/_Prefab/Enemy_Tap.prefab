@@ -14,7 +14,6 @@ GameObject:
   - component: {fileID: 3437655823098927882}
   - component: {fileID: -1902439408208501465}
   - component: {fileID: 8083709718182307712}
-  - component: {fileID: 8863671396430517759}
   m_Layer: 0
   m_Name: Enemy_Tap
   m_TagString: Enemy
@@ -200,26 +199,3 @@ MonoBehaviour:
   damageToPlayer: 1
   passPlayerX: -6.2
   destroyX: -11.5
---- !u!114 &8863671396430517759
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 8957739225481563206}
-  m_Enabled: 0
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 048e5635ea7ba554c9a940d050590711, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::CharacterShadow
-  customShadowSprite: {fileID: 0}
-  shadowSize: {x: 1.85, y: 0.42}
-  shadowColor: {r: 0, g: 0, b: 0, a: 1}
-  shadowOpacity: 0.7
-  edgeSoftness: 0.25
-  targetRenderer: {fileID: 0}
-  footOffset: {x: 0, y: 0.04}
-  lockShadowOnGround: 1
-  scaleWithHeight: 1
-  minScaleAtMaxHeight: 0.55
-  autoSortBehindCharacter: 1

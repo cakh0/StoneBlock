@@ -724,7 +724,7 @@ GameObject:
   m_Component:
   - component: {fileID: 700980283}
   - component: {fileID: 700980282}
-  - component: {fileID: 700980281}
+  - component: {fileID: 700980284}
   m_Layer: 0
   m_Name: EventSystem
   m_TagString: Untagged
@@ -732,26 +732,6 @@ GameObject:
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
   m_IsActive: 1
---- !u!114 &700980281
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 700980280}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 4f231c4fb786f3946a6b90b886c48677, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: UnityEngine.UI::UnityEngine.EventSystems.StandaloneInputModule
-  m_SendPointerHoverToParent: 1
-  m_HorizontalAxis: Horizontal
-  m_VerticalAxis: Vertical
-  m_SubmitButton: Submit
-  m_CancelButton: Cancel
-  m_InputActionsPerSecond: 10
-  m_RepeatDelay: 0.5
-  m_ForceModuleActive: 0
 --- !u!114 &700980282
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -782,6 +762,37 @@ Transform:
   m_Children: []
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &700980284
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 700980280}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 01614664b831546d2ae94a42149d80ac, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Unity.InputSystem::UnityEngine.InputSystem.UI.InputSystemUIInputModule
+  m_SendPointerHoverToParent: 1
+  m_MoveRepeatDelay: 0.5
+  m_MoveRepeatRate: 0.1
+  m_XRTrackingOrigin: {fileID: 0}
+  m_ActionsAsset: {fileID: -944628639613478452, guid: ca9f5fa95ffab41fb9a615ab714db018, type: 3}
+  m_PointAction: {fileID: -1654692200621890270, guid: ca9f5fa95ffab41fb9a615ab714db018, type: 3}
+  m_MoveAction: {fileID: -8784545083839296357, guid: ca9f5fa95ffab41fb9a615ab714db018, type: 3}
+  m_SubmitAction: {fileID: 392368643174621059, guid: ca9f5fa95ffab41fb9a615ab714db018, type: 3}
+  m_CancelAction: {fileID: 7727032971491509709, guid: ca9f5fa95ffab41fb9a615ab714db018, type: 3}
+  m_LeftClickAction: {fileID: 3001919216989983466, guid: ca9f5fa95ffab41fb9a615ab714db018, type: 3}
+  m_MiddleClickAction: {fileID: -2185481485913320682, guid: ca9f5fa95ffab41fb9a615ab714db018, type: 3}
+  m_RightClickAction: {fileID: -4090225696740746782, guid: ca9f5fa95ffab41fb9a615ab714db018, type: 3}
+  m_ScrollWheelAction: {fileID: 6240969308177333660, guid: ca9f5fa95ffab41fb9a615ab714db018, type: 3}
+  m_TrackedDevicePositionAction: {fileID: 6564999863303420839, guid: ca9f5fa95ffab41fb9a615ab714db018, type: 3}
+  m_TrackedDeviceOrientationAction: {fileID: 7970375526676320489, guid: ca9f5fa95ffab41fb9a615ab714db018, type: 3}
+  m_DeselectOnBackgroundClick: 1
+  m_PointerBehavior: 0
+  m_CursorLockBehavior: 0
+  m_ScrollDeltaPerTick: 6
 --- !u!1 &767703540
 GameObject:
   m_ObjectHideFlags: 0
@@ -794,6 +805,7 @@ GameObject:
   - component: {fileID: 767703542}
   - component: {fileID: 767703545}
   - component: {fileID: 767703544}
+  - component: {fileID: 767703546}
   m_Layer: 0
   m_Name: Main Camera
   m_TagString: MainCamera
@@ -925,6 +937,22 @@ MonoBehaviour:
     m_VarianceClampScale: 0.9
     m_ContrastAdaptiveSharpening: 0
   m_Version: 2
+--- !u!114 &767703546
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 767703540}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: c52d607cc51743544ae323082ad6ea55, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::ResponsiveGameScaler
+  referenceResolution: {x: 1920, y: 1080}
+  referenceOrthoSize: 5
+  autoScaleCamera: 1
+  autoConfigureUiCanvases: 1
 --- !u!1 &925767653
 GameObject:
   m_ObjectHideFlags: 0
@@ -977,7 +1005,7 @@ MonoBehaviour:
   m_ReferencePixelsPerUnit: 100
   m_ScaleFactor: 1
   m_ReferenceResolution: {x: 1920, y: 1080}
-  m_ScreenMatchMode: 0
+  m_ScreenMatchMode: 1
   m_MatchWidthOrHeight: 0.5
   m_PhysicalUnit: 3
   m_FallbackScreenDPI: 96
@@ -1128,6 +1156,8 @@ GameObject:
   - component: {fileID: 2012226782}
   - component: {fileID: 2012226781}
   - component: {fileID: 2012226784}
+  - component: {fileID: 2012226785}
+  - component: {fileID: 2012226786}
   m_Layer: 0
   m_Name: HomeManager
   m_TagString: Untagged
@@ -1173,27 +1203,22 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: d0fa2fdc1a31f744b87389913fdd66d6, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::HomeScreenController
+  gameplayScene: {fileID: 102900000, guid: 8c9cfa26abfee488c85f1582747f6a02, type: 3}
   gameplaySceneName: MainGameplay
-  pressAnyButtonToStart: 1
-  transitionDuration: 0.65
-  fadeOverlayGroup: {fileID: 0}
-  promptLabel: {fileID: 0}
-  titleBgmEvent:
+  gameplayScenePath: Assets/Scenes/MainGameplay.unity
+  homeBgmEvent:
     Guid:
       Data1: -169703342
       Data2: 1123746366
       Data3: -1395279707
       Data4: 1775273814
     Path: event:/SFX_Win_Loss
-  baseBgmVolume: 0.85
-  startConfirmSfxEvent:
-    Guid:
-      Data1: 0
-      Data2: 0
-      Data3: 0
-      Data4: 0
-    Path: 
-  baseSfxVolume: 0.9
+  homeBgmVolume: 1
+  syncWithSavedBgmVolume: 1
+  tapAnywhereToStart: 1
+  forceLandscapeOrientation: 1
+  startButton: {fileID: 0}
+  useLoadingScreen: 1
 --- !u!4 &2012226783
 Transform:
   m_ObjectHideFlags: 0
@@ -1230,6 +1255,48 @@ MonoBehaviour:
   scratchesOpacity: 0.03
   vignetteOpacity: 0.16
   warmHazeOpacity: 0
+--- !u!114 &2012226785
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2012226780}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: e42656e952168da45811b247e86658e8, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::UICameraClickFixer
+--- !u!114 &2012226786
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2012226780}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 7a3344605149fbc40b1599a55d21b547, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::CupheadLoadingTransition
+  gameplaySceneAsset: {fileID: 102900000, guid: 8c9cfa26abfee488c85f1582747f6a02, type: 3}
+  gameplaySceneName: MainGameplay
+  gameplayScenePath: Assets/Scenes/MainGameplay.unity
+  homeSceneAsset: {fileID: 102900000, guid: 7b92a320b7e188f4db1e96171c244849, type: 3}
+  homeSceneName: HomeScene
+  homeScenePath: Assets/Scenes/HomeScene.unity
+  customCharacterSprite: {fileID: 6255908685046270912, guid: e81c9c8182e7b6c4aa1bbc50dfcd737d, type: 3}
+  customAnimationFrames: []
+  animationFps: 12
+  customCharacterPrefab: {fileID: 0}
+  keepPrefabNativeSize: 0
+  characterSize: {x: 220, y: 260}
+  bottomRightMargin: {x: 85, y: 65}
+  minLoadingDuration: 2
+  showFilmDustSpecks: 1
+  showLoadingText: 0
+  loadingLabelText: NOW LOADING...
+  autoHookHomeButtonsInGameplay: 1
 --- !u!1 &2056973704
 GameObject:
   m_ObjectHideFlags: 0

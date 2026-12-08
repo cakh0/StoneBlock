@@ -1,161 +1,360 @@
-using System.Collections;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
-using UnityEngine.EventSystems;
 using UnityEngine.SceneManagement;
-using TMPro;
+using UnityEngine.EventSystems;
+#if ENABLE_INPUT_SYSTEM
+using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.Controls;
+#endif
 using FMODUnity;
 using FMOD.Studio;
 
-public class HomeScreenController : MonoBehaviour
+public class HomeScreenController : MonoBehaviour, ISerializationCallbackReceiver
 {
-    [Header("Chuyển sang Scene chơi chính")]
-    public string gameplaySceneName = "MainGameplay";
-    [Tooltip("Bấm phím bất kỳ hoặc click chuột để vào thẳng game")]
-    public bool pressAnyButtonToStart = true;
-    public float transitionDuration = 0.65f;
+    [Header("1. Kéo thả Scene màn chơi vào đây")]
+#if UNITY_EDITOR
+    [Tooltip("Kéo trực tiếp file Scene MainGameplay vào đây (hoặc kéo vào Cuphead Loading Transition)")]
+    public UnityEditor.SceneAsset gameplayScene;
+#endif
+    [SerializeField, HideInInspector] private string gameplaySceneName = "MainGameplay";
+    [SerializeField, HideInInspector] private string gameplayScenePath = "";
 
-    [Header("Tham chiếu UI chỉnh tay trên HomeCanvas (Tùy chọn)")]
-    [Tooltip("Kéo CanvasGroup màn đen chuyển cảnh vào đây nếu có")]
-    public CanvasGroup fadeOverlayGroup;
-    [Tooltip("Kéo chữ Press Any Button vào đây nếu muốn hiệu ứng nhấp nháy")]
-    public TextMeshProUGUI promptLabel;
+    [Header("2. Nhạc nền (BGM) màn hình Home (FMOD)")]
+    public EventReference homeBgmEvent;
+    [Range(0f, 1f)] public float homeBgmVolume = 1.0f;
+    [Tooltip("Tự động nhân với mức âm lượng BGM đã lưu trong Settings")]
+    public bool syncWithSavedBgmVolume = true;
 
-    [Header("Nhạc nền & SFX FMOD của Home Scene (Tùy chọn)")]
-    public EventReference titleBgmEvent;
-    [Range(0f, 1f)] public float baseBgmVolume = 0.85f;
-    public EventReference startConfirmSfxEvent;
-    [Range(0f, 1f)] public float baseSfxVolume = 0.9f;
+    [Header("3. Chạm màn hình & Khóa ngang Mobile")]
+    [Tooltip("Cho phép bấm/chạm bất kỳ vùng nào trên màn hình (trừ nút Pause/Settings) để vào game")]
+    public bool tapAnywhereToStart = true;
+    [Tooltip("Tự động khóa màn hình xoay ngang trên Android/iOS")]
+    public bool forceLandscapeOrientation = true;
+    public Button startButton;
 
-    private EventInstance titleBgmInstance;
-    private bool isTransitioning = false;
-    private float inputUnlockTimer = 0.25f;
+    [Header("4. Bật màn hình Loading khi chuyển cảnh")]
+    public bool useLoadingScreen = true;
+
+    private bool isStarting = false;
+    private float enterSceneUnscaledTime = 0f;
+    private float unpauseCooldownTimer = 0f;
+    private EventInstance homeBgmInstance;
+    private readonly List<RaycastResult> uiRaycastResults = new List<RaycastResult>();
+
+    public void SetFallbackGameplayTarget(string sceneName, string scenePath)
+    {
+        if (!string.IsNullOrEmpty(sceneName)) gameplaySceneName = sceneName;
+        if (!string.IsNullOrEmpty(scenePath)) gameplayScenePath = scenePath;
+    }
+
+    public void OnBeforeSerialize()
+    {
+#if UNITY_EDITOR
+        if (gameplayScene != null)
+        {
+            gameplaySceneName = gameplayScene.name;
+            gameplayScenePath = UnityEditor.AssetDatabase.GetAssetPath(gameplayScene);
+        }
+#endif
+    }
+
+    public void OnAfterDeserialize() { }
+
+#if UNITY_EDITOR
+    void OnValidate()
+    {
+        if (gameplayScene != null)
+        {
+            gameplaySceneName = gameplayScene.name;
+            gameplayScenePath = UnityEditor.AssetDatabase.GetAssetPath(gameplayScene);
+            EnsureSceneInBuildSettings(gameplayScenePath);
+        }
+    }
+
+    private static void EnsureSceneInBuildSettings(string scenePath)
+    {
+        if (string.IsNullOrEmpty(scenePath)) return;
+
+        var scenes = new List<UnityEditor.EditorBuildSettingsScene>(UnityEditor.EditorBuildSettings.scenes);
+        for (int i = 0; i < scenes.Count; i++)
+        {
+            if (scenes[i].path == scenePath)
+            {
+                if (!scenes[i].enabled)
+                {
+                    scenes[i].enabled = true;
+                    UnityEditor.EditorBuildSettings.scenes = scenes.ToArray();
+                }
+                return;
+            }
+        }
+
+        scenes.Add(new UnityEditor.EditorBuildSettingsScene(scenePath, true));
+        UnityEditor.EditorBuildSettings.scenes = scenes.ToArray();
+    }
+#endif
+
+    void Awake()
+    {
+        if (forceLandscapeOrientation)
+        {
+            ApplyLandscapeLock();
+        }
+    }
 
     void Start()
     {
-        Time.timeScale = 1f;
-        if (fadeOverlayGroup != null)
+        if (forceLandscapeOrientation)
         {
-            fadeOverlayGroup.alpha = 0f;
-            fadeOverlayGroup.blocksRaycasts = false;
+            ApplyLandscapeLock();
         }
-        StartTitleBgm();
+
+        ResetInteractionState();
+        StartHomeBGM();
+
+        if (startButton != null)
+        {
+            startButton.onClick.RemoveListener(StartGame);
+            startButton.onClick.AddListener(StartGame);
+        }
+    }
+
+    public void ResetInteractionState()
+    {
+        isStarting = false;
+        Time.timeScale = 1f;
+        Time.fixedDeltaTime = 0.02f;
+        AudioListener.pause = false;
+        enterSceneUnscaledTime = Time.unscaledTime;
+        unpauseCooldownTimer = 0f;
+    }
+
+    private void ApplyLandscapeLock()
+    {
+        Screen.autorotateToPortrait = false;
+        Screen.autorotateToPortraitUpsideDown = false;
+        Screen.autorotateToLandscapeLeft = true;
+        Screen.autorotateToLandscapeRight = true;
+        Screen.orientation = ScreenOrientation.LandscapeLeft;
     }
 
     void Update()
     {
-        if (promptLabel != null)
+        if (isStarting) return;
+
+        if (homeBgmInstance.isValid())
         {
-            float pulse = Mathf.Lerp(0.45f, 1f, (Mathf.Sin(Time.unscaledTime * 4.5f) + 1f) * 0.5f);
-            Color c = promptLabel.color;
-            c.a = pulse;
-            promptLabel.color = c;
-            promptLabel.transform.localScale = Vector3.one * Mathf.Lerp(0.98f, 1.03f, pulse);
+            homeBgmInstance.setVolume(GetEffectiveHomeBgmVolume());
         }
 
-        if (titleBgmInstance.isValid())
+        if (Time.timeScale <= 0.01f)
         {
-            float userBgm = PlayerPrefs.GetFloat(CupheadSettingsUI.BGM_PREF_KEY, 1f);
-            titleBgmInstance.setVolume(baseBgmVolume * userBgm);
-        }
-
-        if (isTransitioning) return;
-
-        // Không nhận phím vào game khi bảng Settings đang mở (Time.timeScale == 0)
-        if (Time.timeScale == 0f) return;
-
-        if (inputUnlockTimer > 0f)
-        {
-            inputUnlockTimer -= Time.unscaledDeltaTime;
+            unpauseCooldownTimer = 0.15f;
             return;
         }
 
-        if (!pressAnyButtonToStart) return;
-
-        // Bỏ qua khi trỏ chuột đang nằm trên UI Button/Slider/Panel
-        if (Input.GetMouseButtonDown(0) && EventSystem.current != null && EventSystem.current.IsPointerOverGameObject())
+        if (unpauseCooldownTimer > 0f)
+        {
+            unpauseCooldownTimer -= Time.unscaledDeltaTime;
             return;
+        }
 
-        if (Input.GetKeyDown(KeyCode.Escape))
+        if (Time.unscaledTime - enterSceneUnscaledTime < 0.15f) return;
+
+        if (CheckConfirmKeyPressed())
+        {
+            StartGame();
             return;
+        }
 
-        if (Input.anyKeyDown || Input.GetMouseButtonDown(0))
+        if (tapAnywhereToStart && CheckScreenTapOrClick())
         {
-            StartGameTransition();
+            StartGame();
         }
     }
 
-    public void StartGameTransition()
+    private bool CheckConfirmKeyPressed()
     {
-        if (isTransitioning) return;
-        isTransitioning = true;
-
-        float userSfx = PlayerPrefs.GetFloat(CupheadSettingsUI.SFX_PREF_KEY, 1f);
-        if (!startConfirmSfxEvent.IsNull && userSfx > 0.001f)
+#if ENABLE_INPUT_SYSTEM
+        if (Keyboard.current != null &&
+            (Keyboard.current.enterKey.wasPressedThisFrame || Keyboard.current.spaceKey.wasPressedThisFrame))
         {
-            EventInstance sfx = RuntimeManager.CreateInstance(startConfirmSfxEvent);
-            if (sfx.isValid())
+            return true;
+        }
+#endif
+#if ENABLE_LEGACY_INPUT_MANAGER
+        if (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.Space))
+        {
+            return true;
+        }
+#endif
+        return false;
+    }
+
+    private bool CheckScreenTapOrClick()
+    {
+#if ENABLE_INPUT_SYSTEM
+        if (Touchscreen.current != null)
+        {
+            var touches = Touchscreen.current.touches;
+            for (int i = 0; i < touches.Count; i++)
             {
-                sfx.setVolume(baseSfxVolume * userSfx);
-                sfx.start();
-                sfx.release();
+                TouchControl touch = touches[i];
+                if (touch.press.wasPressedThisFrame)
+                {
+                    return !IsPointerOverPauseOrSettings(touch.position.ReadValue());
+                }
             }
         }
 
-        StartCoroutine(TransitionToGameplayCoroutine());
-    }
-
-    private IEnumerator TransitionToGameplayCoroutine()
-    {
-        float elapsed = 0f;
-        float startBgmVol = baseBgmVolume * PlayerPrefs.GetFloat(CupheadSettingsUI.BGM_PREF_KEY, 1f);
-
-        while (elapsed < transitionDuration)
+        var activePointer = UnityEngine.InputSystem.Pointer.current;
+        if (activePointer != null && activePointer.press.wasPressedThisFrame)
         {
-            elapsed += Time.unscaledDeltaTime;
-            float t = Mathf.Clamp01(elapsed / transitionDuration);
-
-            if (fadeOverlayGroup != null)
+            Vector2 pointerPos = activePointer.position.ReadValue();
+            return !IsPointerOverPauseOrSettings(pointerPos);
+        }
+#endif
+#if ENABLE_LEGACY_INPUT_MANAGER
+        for (int i = 0; i < Input.touchCount; i++)
+        {
+            UnityEngine.Touch t = Input.GetTouch(i);
+            if (t.phase == UnityEngine.TouchPhase.Began)
             {
-                fadeOverlayGroup.alpha = t;
+                return !IsPointerOverPauseOrSettings(t.position);
             }
-
-            if (titleBgmInstance.isValid())
-            {
-                titleBgmInstance.setVolume(Mathf.Lerp(startBgmVol, 0f, t));
-            }
-
-            yield return null;
         }
 
-        StopTitleBgm();
-        SceneManager.LoadScene(gameplaySceneName);
+        if (Input.GetMouseButtonDown(0))
+        {
+            return !IsPointerOverPauseOrSettings(Input.mousePosition);
+        }
+#endif
+        return false;
     }
 
-    private void StartTitleBgm()
+    private void StartHomeBGM()
     {
-        if (titleBgmEvent.IsNull) return;
-        float userBgm = PlayerPrefs.GetFloat(CupheadSettingsUI.BGM_PREF_KEY, 1f);
+        if (homeBgmEvent.IsNull) return;
 
-        titleBgmInstance = RuntimeManager.CreateInstance(titleBgmEvent);
-        if (titleBgmInstance.isValid())
+        StopHomeBGM();
+        homeBgmInstance = RuntimeManager.CreateInstance(homeBgmEvent);
+        if (homeBgmInstance.isValid())
         {
-            titleBgmInstance.setVolume(baseBgmVolume * userBgm);
-            titleBgmInstance.start();
+            homeBgmInstance.setVolume(GetEffectiveHomeBgmVolume());
+            homeBgmInstance.start();
         }
     }
 
-    private void StopTitleBgm()
+    private void StopHomeBGM()
     {
-        if (titleBgmInstance.isValid())
+        if (homeBgmInstance.isValid())
         {
-            titleBgmInstance.stop(FMOD.Studio.STOP_MODE.IMMEDIATE);
-            titleBgmInstance.release();
+            homeBgmInstance.stop(FMOD.Studio.STOP_MODE.IMMEDIATE);
+            homeBgmInstance.release();
+            homeBgmInstance = default;
+        }
+    }
+
+    private float GetEffectiveHomeBgmVolume()
+    {
+        float savedMult = 1f;
+        if (syncWithSavedBgmVolume)
+        {
+            if (PlayerPrefs.HasKey("BGMVolume")) savedMult = PlayerPrefs.GetFloat("BGMVolume", 1f);
+            else if (PlayerPrefs.HasKey("BgmVolume")) savedMult = PlayerPrefs.GetFloat("BgmVolume", 1f);
+            else if (PlayerPrefs.HasKey("UserBgmVolume")) savedMult = PlayerPrefs.GetFloat("UserBgmVolume", 1f);
+            else if (PlayerPrefs.HasKey("MusicVolume")) savedMult = PlayerPrefs.GetFloat("MusicVolume", 1f);
+        }
+        return Mathf.Clamp01(homeBgmVolume * savedMult);
+    }
+
+    private bool IsPointerOverPauseOrSettings(Vector2 screenPosition)
+    {
+        if (EventSystem.current == null) return false;
+
+        PointerEventData pointerData = new PointerEventData(EventSystem.current)
+        {
+            position = screenPosition
+        };
+
+        uiRaycastResults.Clear();
+        EventSystem.current.RaycastAll(pointerData, uiRaycastResults);
+
+        for (int i = 0; i < uiRaycastResults.Count; i++)
+        {
+            GameObject hitObj = uiRaycastResults[i].gameObject;
+            if (hitObj == null || !hitObj.activeInHierarchy) continue;
+
+            CanvasGroup cg = hitObj.GetComponentInParent<CanvasGroup>();
+            if (cg != null && (!cg.blocksRaycasts || cg.alpha <= 0.05f))
+                continue;
+
+            Selectable interactive = hitObj.GetComponentInParent<Selectable>();
+            if (interactive != null && interactive.IsActive() && interactive.IsInteractable())
+            {
+                string n = interactive.gameObject.name.ToLower();
+                string rootName = interactive.transform.root.name.ToLower();
+                if (rootName.Contains("cupheadsettings") ||
+                    n.Contains("pause") || n.Contains("setting") || n.Contains("option") ||
+                    n.Contains("quit") || n.Contains("exit") || n.Contains("audio") || n.Contains("sound"))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    public void StartGame()
+    {
+        if (isStarting) return;
+        isStarting = true;
+
+        StopHomeBGM();
+        Time.timeScale = 1f;
+        Time.fixedDeltaTime = 0.02f;
+        AudioListener.pause = false;
+
+        string targetToLoad = gameplaySceneName;
+        string targetPath = gameplayScenePath;
+
+        if (CupheadLoadingTransition.Instance != null)
+        {
+            if (!string.IsNullOrEmpty(CupheadLoadingTransition.Instance.ConfiguredGameplayScenePath))
+            {
+                targetPath = CupheadLoadingTransition.Instance.ConfiguredGameplayScenePath;
+                targetToLoad = CupheadLoadingTransition.Instance.ConfiguredGameplaySceneName;
+            }
+            else if (string.IsNullOrEmpty(targetToLoad))
+            {
+                targetToLoad = CupheadLoadingTransition.Instance.ConfiguredGameplaySceneName;
+            }
+        }
+
+        if (string.IsNullOrEmpty(targetToLoad))
+        {
+            targetToLoad = "MainGameplay";
+        }
+
+        Destroy(gameObject);
+
+        if (useLoadingScreen)
+        {
+            CupheadLoadingTransition.LoadScene(targetToLoad, targetPath, true);
+        }
+        else
+        {
+            if (!string.IsNullOrEmpty(targetPath) && Application.CanStreamedLevelBeLoaded(targetPath))
+                SceneManager.LoadScene(targetPath, LoadSceneMode.Single);
+            else
+                SceneManager.LoadScene(targetToLoad, LoadSceneMode.Single);
         }
     }
 
     void OnDestroy()
     {
-        StopTitleBgm();
+        StopHomeBGM();
     }
 }

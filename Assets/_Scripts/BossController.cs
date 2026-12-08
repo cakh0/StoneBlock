@@ -34,10 +34,15 @@ public class BossController : MonoBehaviour
     public bool alignWithHitZoneLanes = true;
     public float bossGroundYOffset = 0f;
 
-    [Header("Chỉ số chiến đấu cơ bản của Boss")]
+    [Header("Hàm phát triển chỉ số Boss (Số lần Parry để diệt)")]
     public bool useParryKillCount = true;
+    public bool scaleParriesByWave = true;
+    [Tooltip("Số lần Parry cần thiết để diệt Boss đầu tiên (Wave 1)")]
     public int parriesToKillBoss = 3;
-    public int extraParriesPerWave = 0;
+    [Tooltip("Số lần Parry tăng thêm cho mỗi Wave Boss tiếp theo")]
+    public int extraParriesPerWave = 2;
+    [Tooltip("Trần số lần Parry tối đa cần để diệt Boss")]
+    public int maxParriesToKillBoss = 12;
     public int maxBossHP = 3;
     public float bossRestX = 6.2f;
 
@@ -133,7 +138,6 @@ public class BossController : MonoBehaviour
     private EventInstance sirenInstance;
     private bool isInitialized = false;
 
-    // Runtime Cuphead-style UI references (dùng chung mẫu thẻ cổ điển cho cả Warning & Tên Kaiju)
     private Canvas mainHudCanvas;
     private GameObject runtimeWarningRoot;
     private CanvasGroup runtimeWarningGroup;
@@ -149,7 +153,6 @@ public class BossController : MonoBehaviour
     private TextMeshProUGUI runtimeBossNameTmp;
     private TextMeshProUGUI runtimeBossSubTmp;
 
-    // Cuphead 1930s Color Palette
     private static readonly Color InkSepia = new Color(0.11f, 0.06f, 0.04f, 1f);
     private static readonly Color VintageCream = new Color(0.96f, 0.91f, 0.78f, 1f);
     private static readonly Color VintageGold = new Color(0.95f, 0.76f, 0.26f, 1f);
@@ -359,28 +362,37 @@ public class BossController : MonoBehaviour
         }
     }
 
+    /// <summary>
+    /// Hàm phát triển Boss: tính số lần Parry cần thiết để hạ Boss ở Wave thứ waveIndex (tự khắc phục giá trị cũ trên Prefab).
+    /// </summary>
+    public int CalculateRequiredParriesForWave(int waveIndex)
+    {
+        int baseVal = Mathf.Max(1, useParryKillCount ? parriesToKillBoss : maxBossHP);
+        if (!scaleParriesByWave) return baseVal;
+
+        int step = extraParriesPerWave > 0 ? extraParriesPerWave : 2;
+        int maxCap = Mathf.Max(baseVal + 9, maxParriesToKillBoss);
+        return Mathf.Clamp(baseVal + (Mathf.Max(0, waveIndex) * step), 1, maxCap);
+    }
+
     public void StartBossFight(int waveIndex = 0)
     {
         gameObject.SetActive(true);
         EnsureComponentsCached();
         EnsureSceneReferences();
 
+        currentWaveStep = Mathf.Max(0, waveIndex);
+        fightElapsedTime = 0f;
+
+        maxBossHP = CalculateRequiredParriesForWave(currentWaveStep);
+        currentBossHP = maxBossHP;
+        consecutiveNonParry = 0;
+        isFighting = false;
+
         if (useCupheadStyleIntroUI)
         {
             BuildCupheadIntroOverlays();
         }
-
-        currentWaveStep = waveIndex;
-        fightElapsedTime = 0f;
-
-        if (useParryKillCount)
-            maxBossHP = Mathf.Max(1, parriesToKillBoss + (waveIndex * extraParriesPerWave));
-        else
-            maxBossHP = Mathf.Max(1, maxBossHP + (waveIndex * extraParriesPerWave));
-
-        currentBossHP = maxBossHP;
-        consecutiveNonParry = 0;
-        isFighting = false;
 
         ClearRemainingNormalEnemies();
 
@@ -440,6 +452,14 @@ public class BossController : MonoBehaviour
         currentSpeed = Mathf.Clamp(rawSpeed, bulletSpeed, maxBulletSpeed);
     }
 
+    private float GetWaveProgressionRatio()
+    {
+        int baseVal = Mathf.Max(1, parriesToKillBoss);
+        int maxCap = Mathf.Max(baseVal + 9, maxParriesToKillBoss);
+        if (maxCap <= baseVal) return Mathf.Clamp01(currentWaveStep * 0.2f);
+        return Mathf.Clamp01((float)(maxBossHP - baseVal) / (maxCap - baseVal));
+    }
+
     private IEnumerator BossBattleRoutine()
     {
         if (GameFlowManager.Instance != null)
@@ -477,7 +497,10 @@ public class BossController : MonoBehaviour
         {
             GetCurrentScaledCombatStats(out float activeFireInterval, out float activeBulletSpeed);
 
-            bool shootBothLanes = Random.value < doubleLaneAttackChance;
+            float waveProgress = enableEndlessBossScaling ? GetWaveProgressionRatio() : 0f;
+            float effectiveDoubleLaneChance = Mathf.Clamp(doubleLaneAttackChance + (waveProgress * 0.25f), 0f, 0.75f);
+
+            bool shootBothLanes = Random.value < effectiveDoubleLaneChance;
             float airY = GetAirLaneY();
             float groundY = GetGroundLaneY();
             float groundRestY = groundY + bossGroundYOffset;
@@ -621,9 +644,6 @@ public class BossController : MonoBehaviour
         }
     }
 
-    // =========================================================================
-    // DỰNG GIAO DIỆN WARNING & TÊN KAIJU CÙNG MẪU THẺ CUPHEAD 1930s
-    // =========================================================================
     private void BuildCupheadIntroOverlays()
     {
         if (mainHudCanvas == null)
@@ -631,7 +651,6 @@ public class BossController : MonoBehaviour
 
         if (mainHudCanvas == null) return;
 
-        // 1. Thẻ cảnh báo WARNING!
         if (runtimeWarningRoot != null) Destroy(runtimeWarningRoot);
         runtimeWarningRoot = CreateCupheadVintageCardOverlay(
             "CupheadWarningOverlay",
@@ -646,12 +665,11 @@ public class BossController : MonoBehaviour
         );
         runtimeWarningRoot.SetActive(false);
 
-        // 2. Thẻ tên Kaiju (cùng kiểu khung, dải phim, ruy-băng đỏ & hiệu ứng như Warning)
         if (runtimeBossBannerRoot != null) Destroy(runtimeBossBannerRoot);
         runtimeBossBannerRoot = CreateCupheadVintageCardOverlay(
             "CupheadBossIntroBanner",
             bossDisplayName,
-            bossThreatTitle,
+            $"{bossThreatTitle} ({maxBossHP} PARRY)",
             2.2f,
             out runtimeBossBannerGroup,
             out runtimeBossCardRect,
@@ -685,11 +703,9 @@ public class BossController : MonoBehaviour
         outGroup.alpha = 0f;
         outGroup.blocksRaycasts = false;
 
-        // Dải phim rạp chiếu bóng 1930s trên & dưới (Letterbox Bars)
         CreateCinemaBar(rootObj.transform, "TopCinemaBar", true, 92f);
         CreateCinemaBar(rootObj.transform, "BottomCinemaBar", false, 92f);
 
-        // Thẻ trung tâm kiểu Cuphead Title Card
         GameObject badgeObj = new GameObject("VintageTitleCard");
         badgeObj.transform.SetParent(rootObj.transform, false);
         outCardRect = badgeObj.AddComponent<RectTransform>();
@@ -699,7 +715,6 @@ public class BossController : MonoBehaviour
         outCardRect.anchoredPosition = new Vector2(0f, 15f);
         outCardRect.localRotation = Quaternion.Euler(0f, 0f, cardTiltDegrees);
 
-        // Viền ngoài cùng phát sáng đỏ cam - vàng nhấp nháy
         Image outerGlowImg = badgeObj.AddComponent<Image>();
         outerGlowImg.color = new Color(0.95f, 0.22f, 0.14f, 0.95f);
         outerGlowImg.raycastTarget = false;
@@ -709,15 +724,11 @@ public class BossController : MonoBehaviour
         badgeShadow.effectColor = new Color(0f, 0f, 0f, 0.72f);
         badgeShadow.effectDistance = new Vector2(12f, -14f);
 
-        // Viền mực nâu đen dày 1930s
         GameObject inkFrameObj = CreateInsetPanel(badgeObj.transform, "InkFrame", new Vector2(10f, 10f), InkSepia);
-        // Nền giấy kem vintage
         GameObject creamCardObj = CreateInsetPanel(inkFrameObj.transform, "CreamPaper", new Vector2(10f, 10f), VintageCream);
-        // Viền chỉ mảnh bên trong
         GameObject innerRuleObj = CreateInsetPanel(creamCardObj.transform, "InnerRule", new Vector2(12f, 12f), InkSepia);
         GameObject innerFillObj = CreateInsetPanel(innerRuleObj.transform, "InnerPaper", new Vector2(4f, 4f), VintageCream);
 
-        // Dải ruy-băng đỏ trên thẻ cho dòng chữ chính (WARNING! / TÊN KAIJU)
         GameObject ribbonObj = new GameObject("TitleRedRibbon");
         ribbonObj.transform.SetParent(innerFillObj.transform, false);
         RectTransform ribRect = ribbonObj.AddComponent<RectTransform>();
@@ -744,7 +755,6 @@ public class BossController : MonoBehaviour
         );
         outMainTmp.characterSpacing = 5f;
 
-        // Dòng chữ phụ bên dưới thẻ
         GameObject subHolder = new GameObject("CardSubHolder");
         subHolder.transform.SetParent(innerFillObj.transform, false);
         RectTransform subRect = subHolder.AddComponent<RectTransform>();
@@ -852,9 +862,6 @@ public class BossController : MonoBehaviour
         return tmp;
     }
 
-    // =========================================================================
-    // SEQUENCES: WARNING & ROAR (TÊN KAIJU CÙNG KIỂU THẺ WARNING)
-    // =========================================================================
     private IEnumerator PlayWarningSequence()
     {
         if (useCupheadStyleIntroUI && runtimeWarningRoot != null)
@@ -1016,10 +1023,12 @@ public class BossController : MonoBehaviour
         CanvasGroup fallbackBannerGroup = null;
         GameObject activeBannerObj = null;
 
+        string subTitleWithParry = $"{bossThreatTitle} ({maxBossHP} PARRY)";
+
         if (useCupheadStyleIntroUI && runtimeBossBannerRoot != null)
         {
             if (runtimeBossNameTmp != null) runtimeBossNameTmp.text = bossDisplayName;
-            if (runtimeBossSubTmp != null) runtimeBossSubTmp.text = bossThreatTitle;
+            if (runtimeBossSubTmp != null) runtimeBossSubTmp.text = subTitleWithParry;
 
             runtimeBossBannerRoot.SetActive(true);
             runtimeBossBannerRoot.transform.SetAsLastSibling();
@@ -1029,7 +1038,7 @@ public class BossController : MonoBehaviour
         else if (bossIntroBanner != null)
         {
             if (bossNameText != null) bossNameText.text = bossDisplayName;
-            if (bossSubtitleText != null) bossSubtitleText.text = bossThreatTitle;
+            if (bossSubtitleText != null) bossSubtitleText.text = subTitleWithParry;
 
             bossIntroBanner.SetActive(true);
             bossIntroBanner.transform.SetAsLastSibling();
@@ -1285,7 +1294,10 @@ public class BossController : MonoBehaviour
     {
         if (parryChance <= 0f) return false;
 
-        bool isParry = (consecutiveNonParry >= 2) || (Random.value < parryChance);
+        float waveProgress = enableEndlessBossScaling ? GetWaveProgressionRatio() : 0f;
+        float effectiveParryChance = Mathf.Clamp(parryChance + (waveProgress * 0.18f), 0f, 0.85f);
+
+        bool isParry = (consecutiveNonParry >= 2) || (Random.value < effectiveParryChance);
         if (isParry) consecutiveNonParry = 0;
         else consecutiveNonParry++;
         return isParry;
@@ -1302,7 +1314,10 @@ public class BossController : MonoBehaviour
     {
         PlayBossEvent(shootEvent);
 
-        bool forceBothParry = (parryChance > 0f) && (Random.value < dualParryChance);
+        float waveProgress = enableEndlessBossScaling ? GetWaveProgressionRatio() : 0f;
+        float effectiveDualParry = Mathf.Clamp(dualParryChance + (waveProgress * 0.2f), 0f, 0.85f);
+
+        bool forceBothParry = (parryChance > 0f) && (Random.value < effectiveDualParry);
         bool airIsParry;
         bool groundIsParry;
 
@@ -1370,7 +1385,7 @@ public class BossController : MonoBehaviour
 
         HitZone.SpawnFloatingJudgement(
             transform.position + Vector3.up * 1.2f,
-            currentBossHP > 0 ? $"BOSS HP: {currentBossHP}/{maxBossHP}" : "BOSS DEFEATED!",
+            currentBossHP > 0 ? $"PARRY LEFT: {currentBossHP}/{maxBossHP}" : "BOSS DEFEATED!",
             new Color(1f, 0.35f, 0.85f, 1f)
         );
 
@@ -1561,7 +1576,7 @@ public class BossController : MonoBehaviour
         }
         if (bossHpText != null)
         {
-            bossHpText.text = $"BOSS HP: {currentBossHP}/{maxBossHP}";
+            bossHpText.text = $"BOSS #{currentWaveStep + 1} | PARRY: {currentBossHP}/{maxBossHP}";
         }
     }
 
