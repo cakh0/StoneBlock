@@ -195,7 +195,8 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::EnemyMovement
   moveSpeed: 6.5
-  maxAbsoluteSpeed: 16
+  maxAbsoluteSpeed: 13
   damageToPlayer: 1
-  passPlayerX: -6.2
+  spriteHitboxScaleX: 0.75
+  spriteHitboxScaleY: 0.75
   destroyX: -11.5

@@ -13,7 +13,7 @@ public class HitZone : MonoBehaviour
     public float greatRange = 1.75f;
     public float laneToleranceY = 1.4f;
 
-    [Header("Giao diện chữ nổi PERFECT / GREAT / MISS")]
+    [Header("Giao diện chữ nổi PERFECT / GREAT / MISS (Đã tắt)")]
     public TMP_FontAsset judgementFont;
     public float judgementFontSize = 2.3f;
 
@@ -26,8 +26,6 @@ public class HitZone : MonoBehaviour
     public ScoreManager scoreManager;
     public MonoBehaviour playerAction;
 
-    private static TMP_FontAsset sharedFont;
-    private static float sharedFontSize = 2.3f;
     private bool isAirLane;
     private PlayerAction resolvedPlayerAction;
 
@@ -59,22 +57,6 @@ public class HitZone : MonoBehaviour
         if (zoneSpriteRenderer != null)
         {
             initialZoneColor = zoneSpriteRenderer.color;
-        }
-
-        sharedFontSize = judgementFontSize;
-        if (judgementFont != null)
-        {
-            sharedFont = judgementFont;
-        }
-        else if (sharedFont == null)
-        {
-            if (scoreManager != null && scoreManager.scoreText != null)
-                sharedFont = scoreManager.scoreText.font;
-            else
-            {
-                TextMeshProUGUI anyUiText = FindFirstObjectByType<TextMeshProUGUI>(FindObjectsInactive.Include);
-                if (anyUiText != null) sharedFont = anyUiText.font;
-            }
         }
     }
 
@@ -145,10 +127,9 @@ public class HitZone : MonoBehaviour
         {
             bool isPerfect = closestDistX <= perfectRange;
             int points = isPerfect ? 100 : 50;
-            string judgement = isPerfect ? "PERFECT!" : "GREAT!";
-            Color popupColor = isPerfect ? new Color(1f, 0.85f, 0.1f, 1f) : new Color(0.2f, 0.95f, 0.6f, 1f);
+            Color pulseColor = isPerfect ? new Color(1f, 0.85f, 0.1f, 1f) : new Color(0.2f, 0.95f, 0.6f, 1f);
 
-            TriggerZoneVisualPulse(popupColor, 1.32f);
+            TriggerZoneVisualPulse(pulseColor, 1.32f);
 
             if (!hitSfxEvent.IsNull)
             {
@@ -163,7 +144,6 @@ public class HitZone : MonoBehaviour
                 scoreManager.AddScore(points);
             }
 
-            SpawnFloatingJudgement(transform.position + Vector3.up * 0.55f, judgement, popupColor);
             Destroy(closestEnemy.gameObject);
 
             if (Spawner.Instance != null)
@@ -217,56 +197,7 @@ public class HitZone : MonoBehaviour
 
     public static void SpawnFloatingJudgement(Vector3 worldPos, string label, Color color)
     {
-        if (sharedFont == null)
-        {
-            if (ScoreManager.Instance != null && ScoreManager.Instance.scoreText != null)
-                sharedFont = ScoreManager.Instance.scoreText.font;
-            else
-            {
-                TextMeshProUGUI anyUiText = FindFirstObjectByType<TextMeshProUGUI>(FindObjectsInactive.Include);
-                if (anyUiText != null) sharedFont = anyUiText.font;
-            }
-        }
-
-        GameObject popupObj = new GameObject("JudgementText");
-        popupObj.transform.position = worldPos;
-
-        TextMeshPro tmp = popupObj.AddComponent<TextMeshPro>();
-        if (sharedFont != null) tmp.font = sharedFont;
-        tmp.text = label;
-        tmp.fontSize = sharedFontSize;
-        tmp.fontStyle = FontStyles.Bold;
-        tmp.alignment = TextAlignmentOptions.Center;
-        tmp.color = color;
-        tmp.sortingOrder = 30;
-
-        JudgementMover mover = popupObj.AddComponent<JudgementMover>();
-        mover.StartFloat(tmp);
-    }
-}
-
-public class JudgementMover : MonoBehaviour
-{
-    public void StartFloat(TextMeshPro tmp)
-    {
-        StartCoroutine(AnimateRoutine(tmp));
-    }
-
-    private IEnumerator AnimateRoutine(TextMeshPro tmp)
-    {
-        float duration = 0.5f;
-        float elapsed = 0f;
-        Color startColor = tmp.color;
-
-        while (elapsed < duration)
-        {
-            elapsed += Time.deltaTime;
-            float t = elapsed / duration;
-            transform.position += Vector3.up * (1.0f * Time.deltaTime);
-            tmp.color = new Color(startColor.r, startColor.g, startColor.b, 1f - t);
-            yield return null;
-        }
-
-        Destroy(gameObject);
+        // Đã tắt toàn bộ chữ nổi PERFECT!, GREAT!, MISS!, PARRY!, BOSS DEFEATED!
+        return;
     }
 }

@@ -9,15 +9,13 @@ public class PlayerAction : MonoBehaviour
         GroundAttack,
         AirHang,
         AirFall,
-        ReturningToRest,
-        Roar
+        ReturningToRest
     }
 
-    [Header("4 Sprite trạng thái của Player")]
+    [Header("3 Sprite trạng thái của Player")]
     public Sprite normalSprite;
     public Sprite groundAttackSprite;
     public Sprite airAttackSprite;
-    public Sprite roarSprite;
 
     [Header("Cài đặt hiển thị Sprite")]
     public SpriteRenderer targetSpriteRenderer;
@@ -187,7 +185,6 @@ public class PlayerAction : MonoBehaviour
         switch (currentState)
         {
             case PlayerMoveState.Idle:
-            case PlayerMoveState.Roar:
                 currentX = restingPosition.x;
                 currentY = restingPosition.y;
                 break;
@@ -279,7 +276,6 @@ public class PlayerAction : MonoBehaviour
     // Khi ấn HitZone_Air (F): lao vào giữa ô tròn HitZone_Air, đổi Sprite Air, lóe hiệu ứng rồi rơi về vị trí gốc
     public void AttackAir()
     {
-        if (currentState == PlayerMoveState.Roar) return;
         if (lastActionFrame == Time.frameCount) return;
         lastActionFrame = Time.frameCount;
 
@@ -300,7 +296,6 @@ public class PlayerAction : MonoBehaviour
     // Khi ấn HitZone_Ground (J): lao vào giữa ô tròn HitZone_Ground, đổi Sprite Ground, lóe hiệu ứng rồi lùi về vị trí gốc
     public void AttackGround()
     {
-        if (currentState == PlayerMoveState.Roar) return;
         if (lastActionFrame == Time.frameCount) return;
         lastActionFrame = Time.frameCount;
 
@@ -316,23 +311,6 @@ public class PlayerAction : MonoBehaviour
         currentState = PlayerMoveState.GroundAttack;
 
         SpawnAttackBurst(groundPos + cachedVisualDelta, new Color(1f, 0.8f, 0.25f, 0.9f));
-    }
-
-    // Khi Player Roar đáp trả Boss
-    public void StartRoar()
-    {
-        currentX = restingPosition.x;
-        currentY = restingPosition.y;
-        verticalVelocity = 0f;
-        punchScaleTimer = 0.2f;
-        currentDisplaySprite = roarSprite != null ? roarSprite : normalSprite;
-        currentState = PlayerMoveState.Roar;
-    }
-
-    // Khi kết thúc Roar
-    public void StopRoar()
-    {
-        ReturnToIdleImmediate();
     }
 
     private void SpawnAttackBurst(Vector2 worldPos, Color burstColor)

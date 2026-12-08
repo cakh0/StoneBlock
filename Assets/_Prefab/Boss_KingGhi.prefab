@@ -112,14 +112,20 @@ MonoBehaviour:
   mouthOffset: {x: -0.9, y: 0.1}
   shockwaveCount: 4
   shockwaveColor: {r: 1, g: 0.88, b: 0.35, a: 0.95}
+  useCupheadStyleIntroUI: 1
+  warningMainText: WARNING!
+  warningSubText: A KAIJU BRAWL IS BREWING!
+  customVintageFont: {fileID: 0}
   flyable: 1
   airHoverAmplitude: 0.18
   airHoverFrequency: 3.2
   alignWithHitZoneLanes: 1
   bossGroundYOffset: 0
   useParryKillCount: 1
-  parriesToKillBoss: 20
-  extraParriesPerWave: 0
+  scaleParriesByWave: 1
+  parriesToKillBoss: 30
+  extraParriesPerWave: 5
+  maxParriesToKillBoss: 12
   maxBossHP: 6
   bossRestX: 6.2
   enableEndlessBossScaling: 1
@@ -190,16 +196,6 @@ MonoBehaviour:
   warningDuration: 4
   roarDuration: 1.35
   roarShakeMagnitude: 0.28
-  playerRoarEventOverride:
-    Guid:
-      Data1: 0
-      Data2: 0
-      Data3: 0
-      Data4: 0
-    Path: 
-  playerRoarDuration: 1.15
-  playerRoarShakeMagnitude: 0.34
-  playerShockwaveColor: {r: 0.25, g: 0.9, b: 1, a: 0.95}
   deathExplosionPrefab: {fileID: 0}
   deathExplosionBursts: 7
   deathShakeMagnitude: 0.35

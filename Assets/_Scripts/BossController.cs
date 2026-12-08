@@ -73,8 +73,10 @@ public class BossController : MonoBehaviour
     [Range(0f, 0.95f)] public float parryChance = 0.55f;
     [Tooltip("Tỉ lệ Boss bắn đạn ra cả 2 hàng Air và Ground cùng lúc")]
     [Range(0f, 1f)] public float doubleLaneAttackChance = 0.35f;
-    [Tooltip("Khi bắn cả 2 hàng, tỉ lệ CẢ 2 VIÊN ĐẠN đều là đạn Parry")]
+    [Tooltip("Khi bắn cả 2 hàng, tỉ lệ CẢ 2 VIÊN ĐẠN đều là đạn Parry (nếu không thì 1 Parry + 1 thường, không bao giờ 2 đạn thường)")]
     [Range(0f, 1f)] public float dualParryChance = 0.5f;
+    [Tooltip("Tích chọn để đòn bắn 2 lane luôn là 2 đạn Parry (không kèm đạn thường)")]
+    public bool doubleLaneAlwaysDualParry = false;
 
     [Header("Đạn riêng của Boss này")]
     public GameObject bossBulletPrefab;
@@ -90,14 +92,10 @@ public class BossController : MonoBehaviour
     public EventReference bossHitEvent;
     public EventReference bossDefeatEvent;
 
-    [Header("Hiệu ứng Roar của Boss & Player đáp trả")]
+    [Header("Hiệu ứng Roar của Boss")]
     public float warningDuration = 2.0f;
     public float roarDuration = 1.35f;
     public float roarShakeMagnitude = 0.28f;
-    public EventReference playerRoarEventOverride;
-    public float playerRoarDuration = 1.15f;
-    public float playerRoarShakeMagnitude = 0.34f;
-    public Color playerShockwaveColor = new Color(0.25f, 0.9f, 1f, 0.95f);
 
     [Header("Hiệu ứng nổ khi Boss chết")]
     public GameObject deathExplosionPrefab;
@@ -126,13 +124,14 @@ public class BossController : MonoBehaviour
     private int currentBossHP;
     private int currentWaveStep = 0;
     private int consecutiveNonParry = 0;
+    private int lastSingleLane = -1;
+    private int sameSingleLaneStreak = 0;
     private float fightElapsedTime = 0f;
     private bool isFighting = false;
     private bool isHitstopActive = false;
 
     private SpriteRenderer bossSprite;
     private Animator bossAnimator;
-    private PlayerAction cachedPlayerAction;
     private Color originalColor = Color.white;
     private Vector3 prefabBaseScale;
     private EventInstance sirenInstance;
@@ -174,7 +173,6 @@ public class BossController : MonoBehaviour
         PreloadSingleEvent(parryEvent);
         PreloadSingleEvent(bossHitEvent);
         PreloadSingleEvent(bossDefeatEvent);
-        PreloadSingleEvent(playerRoarEventOverride);
     }
 
     private void PreloadSingleEvent(EventReference eventRef)
@@ -274,13 +272,6 @@ public class BossController : MonoBehaviour
         if (playerTransform == null)
             playerTransform = GameObject.Find("Player")?.transform;
 
-        if (cachedPlayerAction == null)
-        {
-            cachedPlayerAction = playerTransform != null
-                ? playerTransform.GetComponentInChildren<PlayerAction>()
-                : FindFirstObjectByType<PlayerAction>();
-        }
-
         mainHudCanvas = ResolveMainHudCanvas();
         if (mainHudCanvas != null)
         {
@@ -362,9 +353,6 @@ public class BossController : MonoBehaviour
         }
     }
 
-    /// <summary>
-    /// Hàm phát triển Boss: tính số lần Parry cần thiết để hạ Boss ở Wave thứ waveIndex (tự khắc phục giá trị cũ trên Prefab).
-    /// </summary>
     public int CalculateRequiredParriesForWave(int waveIndex)
     {
         int baseVal = Mathf.Max(1, useParryKillCount ? parriesToKillBoss : maxBossHP);
@@ -387,6 +375,8 @@ public class BossController : MonoBehaviour
         maxBossHP = CalculateRequiredParriesForWave(currentWaveStep);
         currentBossHP = maxBossHP;
         consecutiveNonParry = 0;
+        lastSingleLane = -1;
+        sameSingleLaneStreak = 0;
         isFighting = false;
 
         if (useCupheadStyleIntroUI)
@@ -460,6 +450,27 @@ public class BossController : MonoBehaviour
         return Mathf.Clamp01((float)(maxBossHP - baseVal) / (maxCap - baseVal));
     }
 
+    private bool ChooseNextSingleLaneIsAir()
+    {
+        int lane = Random.value < 0.5f ? 1 : 0;
+        if (lane == lastSingleLane)
+        {
+            sameSingleLaneStreak++;
+            if (sameSingleLaneStreak >= 2)
+            {
+                lane = 1 - lane;
+                sameSingleLaneStreak = 0;
+            }
+        }
+        else
+        {
+            sameSingleLaneStreak = 0;
+        }
+
+        lastSingleLane = lane;
+        return lane == 1;
+    }
+
     private IEnumerator BossBattleRoutine()
     {
         if (GameFlowManager.Instance != null)
@@ -487,7 +498,6 @@ public class BossController : MonoBehaviour
         }
 
         yield return StartCoroutine(PlayRoarSequence());
-        yield return StartCoroutine(PlayPlayerRoarSequence());
 
         if (bossHpContainer != null) bossHpContainer.SetActive(true);
         isFighting = true;
@@ -500,13 +510,14 @@ public class BossController : MonoBehaviour
             float waveProgress = enableEndlessBossScaling ? GetWaveProgressionRatio() : 0f;
             float effectiveDoubleLaneChance = Mathf.Clamp(doubleLaneAttackChance + (waveProgress * 0.25f), 0f, 0.75f);
 
-            bool shootBothLanes = Random.value < effectiveDoubleLaneChance;
+            // Nếu tắt đạn Parry thì cấm bắn 2 lane để không bao giờ sinh ra 2 đạn thường cùng lúc
+            bool shootBothLanes = (parryChance > 0f) && (Random.value < effectiveDoubleLaneChance);
             float airY = GetAirLaneY();
             float groundY = GetGroundLaneY();
             float groundRestY = groundY + bossGroundYOffset;
             float airPeakY = airY + bossGroundYOffset;
 
-            bool shootAirLane = Random.value < 0.5f;
+            bool shootAirLane = ChooseNextSingleLaneIsAir();
 
             if (flyable)
             {
@@ -1147,132 +1158,6 @@ public class BossController : MonoBehaviour
         transform.rotation = Quaternion.identity;
 
         if (activeBannerObj != null) activeBannerObj.SetActive(false);
-    }
-
-    private IEnumerator PlayPlayerRoarSequence()
-    {
-        if (playerTransform == null)
-            playerTransform = GameObject.Find("Player")?.transform;
-
-        if (cachedPlayerAction == null)
-        {
-            cachedPlayerAction = playerTransform != null
-                ? playerTransform.GetComponentInChildren<PlayerAction>()
-                : FindFirstObjectByType<PlayerAction>();
-        }
-
-        if (cachedPlayerAction != null)
-        {
-            cachedPlayerAction.StartRoar();
-        }
-
-        EventReference activePlayerRoar = !playerRoarEventOverride.IsNull
-            ? playerRoarEventOverride
-            : (GameFlowManager.Instance != null ? GameFlowManager.Instance.playerRoarEvent : default);
-
-        float playerVol = GameFlowManager.Instance != null
-            ? GameFlowManager.Instance.EffectiveGameplaySfxVolume
-            : 0.85f;
-
-        EventInstance playerRoarInst = default;
-        if (!activePlayerRoar.IsNull && playerVol > 0.001f)
-        {
-            playerRoarInst = RuntimeManager.CreateInstance(activePlayerRoar);
-            if (playerRoarInst.isValid())
-            {
-                playerRoarInst.setVolume(playerVol);
-                playerRoarInst.start();
-            }
-        }
-
-        Transform visualTarget = playerTransform;
-        if (playerTransform != null)
-        {
-            SpriteRenderer rootSr = playerTransform.GetComponent<SpriteRenderer>();
-            if (rootSr == null || !rootSr.enabled)
-            {
-                foreach (SpriteRenderer sr in playerTransform.GetComponentsInChildren<SpriteRenderer>())
-                {
-                    if (sr != null && sr.enabled && !sr.gameObject.name.ToLower().Contains("effect"))
-                    {
-                        visualTarget = sr.transform;
-                        break;
-                    }
-                }
-            }
-        }
-
-        Vector3 originalPlayerScale = visualTarget != null ? visualTarget.localScale : Vector3.one;
-        Quaternion originalPlayerRot = visualTarget != null ? visualTarget.localRotation : Quaternion.identity;
-
-        Transform camTransform = Camera.main != null ? Camera.main.transform : null;
-        Vector3 originalCamPos = camTransform != null ? camTransform.position : Vector3.zero;
-
-        int wavesSpawned = 0;
-        float waveInterval = 0.2f;
-        float elapsed = 0f;
-
-        while (elapsed < playerRoarDuration)
-        {
-            elapsed += Time.deltaTime;
-            float progress = elapsed / playerRoarDuration;
-
-            if (visualTarget != null && wavesSpawned < 3 && elapsed >= wavesSpawned * waveInterval)
-            {
-                RoarShockwave.Spawn(visualTarget.position + Vector3.right * 0.4f, playerShockwaveColor, 14f, 0.65f);
-                wavesSpawned++;
-            }
-
-            if (camTransform != null)
-            {
-                float currentMag = playerRoarShakeMagnitude * (1f - progress * 0.35f);
-                float offsetX = Random.Range(-1f, 1f) * currentMag;
-                float offsetY = Random.Range(-1f, 1f) * currentMag;
-                camTransform.position = originalCamPos + new Vector3(offsetX, offsetY, 0f);
-            }
-
-            if (visualTarget != null)
-            {
-                float curve = Mathf.Sin(progress * Mathf.PI);
-                visualTarget.localScale = originalPlayerScale * (1f + 0.22f * curve);
-                visualTarget.localRotation = originalPlayerRot * Quaternion.Euler(0f, 0f, 12f * curve);
-            }
-
-            yield return null;
-        }
-
-        if (playerRoarInst.isValid())
-        {
-            float waitSafety = 0f;
-            while (waitSafety < 3.5f)
-            {
-                playerRoarInst.getPlaybackState(out PLAYBACK_STATE state);
-                if (state == PLAYBACK_STATE.STOPPED) break;
-
-                if (camTransform != null)
-                {
-                    float offsetX = Random.Range(-1f, 1f) * (playerRoarShakeMagnitude * 0.4f);
-                    float offsetY = Random.Range(-1f, 1f) * (playerRoarShakeMagnitude * 0.4f);
-                    camTransform.position = originalCamPos + new Vector3(offsetX, offsetY, 0f);
-                }
-
-                waitSafety += Time.deltaTime;
-                yield return null;
-            }
-            playerRoarInst.release();
-        }
-
-        if (camTransform != null) camTransform.position = originalCamPos;
-        if (visualTarget != null)
-        {
-            visualTarget.localScale = originalPlayerScale;
-            visualTarget.localRotation = originalPlayerRot;
-        }
-
-        if (cachedPlayerAction != null)
-        {
-            cachedPlayerAction.StopRoar();
-        }
 
         if (GameFlowManager.Instance != null)
         {
@@ -1317,21 +1202,26 @@ public class BossController : MonoBehaviour
         float waveProgress = enableEndlessBossScaling ? GetWaveProgressionRatio() : 0f;
         float effectiveDualParry = Mathf.Clamp(dualParryChance + (waveProgress * 0.2f), 0f, 0.85f);
 
-        bool forceBothParry = (parryChance > 0f) && (Random.value < effectiveDualParry);
+        bool forceBothParry = doubleLaneAlwaysDualParry || ((parryChance > 0f) && (Random.value < effectiveDualParry));
         bool airIsParry;
         bool groundIsParry;
 
         if (forceBothParry)
         {
+            // Cả 2 viên đều là đạn Parry
             airIsParry = true;
             groundIsParry = true;
-            consecutiveNonParry = 0;
         }
         else
         {
-            airIsParry = RollSingleBulletParry();
-            groundIsParry = RollSingleBulletParry();
+            // Cấm đạn thường xuất hiện trên cả 2 lane cùng lúc:
+            // Chỉ tối đa 1 lane bắn đạn thường, lane còn lại BẮT BUỘC là đạn Parry
+            bool airGetsParry = Random.value < 0.5f;
+            airIsParry = airGetsParry;
+            groundIsParry = !airGetsParry;
         }
+
+        consecutiveNonParry = 0;
 
         SpawnSingleProjectile(true, airLaneY, currentBulletSpeed, airIsParry);
         SpawnSingleProjectile(false, groundLaneY, currentBulletSpeed, groundIsParry);
@@ -1382,12 +1272,6 @@ public class BossController : MonoBehaviour
 
         currentBossHP = Mathf.Max(0, currentBossHP - damage);
         UpdateBossUI();
-
-        HitZone.SpawnFloatingJudgement(
-            transform.position + Vector3.up * 1.2f,
-            currentBossHP > 0 ? $"PARRY LEFT: {currentBossHP}/{maxBossHP}" : "BOSS DEFEATED!",
-            new Color(1f, 0.35f, 0.85f, 1f)
-        );
 
         PlayBossEvent(bossHitEvent);
 
@@ -1592,10 +1476,6 @@ public class BossController : MonoBehaviour
         if (runtimeWarningRoot != null) Destroy(runtimeWarningRoot);
         if (runtimeBossBannerRoot != null) Destroy(runtimeBossBannerRoot);
         if (Time.timeScale > 0f) Time.timeScale = 1f;
-        if (cachedPlayerAction != null)
-        {
-            cachedPlayerAction.StopRoar();
-        }
     }
 }
 

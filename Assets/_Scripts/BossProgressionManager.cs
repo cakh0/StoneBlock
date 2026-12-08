@@ -31,7 +31,7 @@ public class BossProgressionManager : MonoBehaviour
     public string goalFormat = "BOSS IN: {0}/{1} COMBO";
 
     // Trạng thái runtime của lượt chơi hiện tại
-    public int BossEncounterIndex { get; private set; } = 1; // Boss tiếp theo là con thứ mấy (1, 2, 3...)
+    public int BossEncounterIndex { get; private set; } = 1;
     public int CurrentRequiredCombo { get; private set; }
     public int CurrentRequiredParries { get; private set; }
     public bool IsBossAlive { get; private set; }
@@ -40,6 +40,19 @@ public class BossProgressionManager : MonoBehaviour
     private BossController trackedBoss;
     private BossController lastScaledBoss;
 
+    // Cache Reflection & UI để không tạo rác bộ nhớ (GC) mỗi frame trên Mobile
+    private ScoreManager cachedScoreManager;
+    private PropertyInfo cachedComboProp;
+    private FieldInfo cachedComboField;
+    private bool isComboReflectionCached = false;
+
+    private float nextBossScanTime = 0f;
+    private int lastHudCombo = -1;
+    private int lastHudRequiredCombo = -1;
+    private int lastHudParries = -1;
+    private int lastHudBossIndex = -1;
+    private bool lastHudBossAlive = false;
+
     void Awake()
     {
         Instance = this;
@@ -47,6 +60,11 @@ public class BossProgressionManager : MonoBehaviour
         killsSinceLastBoss = 999;
         IsBossAlive = false;
         RecalculateNextBossRequirements();
+    }
+
+    void Start()
+    {
+        CacheScoreManagerReflection();
     }
 
     void Update()
@@ -140,20 +158,25 @@ public class BossProgressionManager : MonoBehaviour
 
     private void MonitorActiveBossLifecycle()
     {
-        // Tự động phát hiện BossController nếu Spawner chưa gọi OnBossSpawned thủ công
-        if (trackedBoss == null)
+        if (trackedBoss != null)
         {
-            BossController activeBoss = FindFirstObjectByType<BossController>();
-            if (activeBoss != null && activeBoss.gameObject.activeInHierarchy)
-            {
-                OnBossSpawned(activeBoss);
-            }
-            else if (IsBossAlive)
+            if (!trackedBoss.gameObject.activeInHierarchy)
             {
                 OnBossDefeated();
             }
+            return;
         }
-        else if (!trackedBoss.gameObject.activeInHierarchy)
+
+        // Chỉ quét tìm Boss mỗi 0.25s nếu chưa có Boss được gán, tránh quét Scene 60 lần/giây
+        if (Time.time < nextBossScanTime) return;
+        nextBossScanTime = Time.time + 0.25f;
+
+        BossController activeBoss = FindFirstObjectByType<BossController>();
+        if (activeBoss != null && activeBoss.gameObject.activeInHierarchy)
+        {
+            OnBossSpawned(activeBoss);
+        }
+        else if (IsBossAlive)
         {
             OnBossDefeated();
         }
@@ -164,7 +187,6 @@ public class BossProgressionManager : MonoBehaviour
         Type t = boss.GetType();
         BindingFlags flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
 
-        // 1. Gán Max HP và Current HP của Boss bằng đúng số lần Parry yêu cầu (mỗi lần Parry trừ 1 HP)
         string[] maxHpNames = { "maxHealth", "maxHP", "MaxHealth", "MaxHP", "totalHealth" };
         string[] curHpNames = { "currentHealth", "currentHP", "health", "hp", "CurrentHealth", "CurrentHP" };
 
@@ -186,7 +208,6 @@ public class BossProgressionManager : MonoBehaviour
             if (p != null && p.CanWrite && p.PropertyType == typeof(int)) p.SetValue(boss, targetParriesToKill);
         }
 
-        // 2. Tăng nhẹ tốc độ đạn và nhịp bắn theo bậc phát triển của Boss (nếu bật)
         if (scaleBossAttackTempo)
         {
             float speedMult = GetCurrentSpeedMultiplier();
@@ -215,7 +236,6 @@ public class BossProgressionManager : MonoBehaviour
             }
         }
 
-        // 3. Cập nhật thanh máu UI của Boss nếu BossController có Slider
         Slider hpSlider = boss.GetComponentInChildren<Slider>(true);
         if (hpSlider != null)
         {
@@ -224,25 +244,51 @@ public class BossProgressionManager : MonoBehaviour
         }
     }
 
-    public int GetCurrentPlayerCombo()
+    private void CacheScoreManagerReflection()
     {
-        ScoreManager sm = ScoreManager.Instance != null ? ScoreManager.Instance : FindFirstObjectByType<ScoreManager>();
-        if (sm == null) return 0;
+        cachedScoreManager = ScoreManager.Instance != null ? ScoreManager.Instance : FindFirstObjectByType<ScoreManager>();
+        if (cachedScoreManager == null) return;
 
-        Type t = sm.GetType();
+        Type t = cachedScoreManager.GetType();
         BindingFlags flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
         string[] comboNames = { "CurrentCombo", "Combo", "currentCombo", "combo", "comboCount", "currentStreak" };
+
+        cachedComboProp = null;
+        cachedComboField = null;
 
         foreach (string name in comboNames)
         {
             PropertyInfo prop = t.GetProperty(name, flags);
             if (prop != null && prop.PropertyType == typeof(int))
-                return (int)prop.GetValue(sm);
+            {
+                cachedComboProp = prop;
+                break;
+            }
 
             FieldInfo field = t.GetField(name, flags);
             if (field != null && field.FieldType == typeof(int))
-                return (int)field.GetValue(sm);
+            {
+                cachedComboField = field;
+                break;
+            }
         }
+
+        isComboReflectionCached = true;
+    }
+
+    public int GetCurrentPlayerCombo()
+    {
+        if (cachedScoreManager == null || !isComboReflectionCached)
+        {
+            CacheScoreManagerReflection();
+            if (cachedScoreManager == null) return 0;
+        }
+
+        if (cachedComboProp != null)
+            return (int)cachedComboProp.GetValue(cachedScoreManager);
+
+        if (cachedComboField != null)
+            return (int)cachedComboField.GetValue(cachedScoreManager);
 
         return 0;
     }
@@ -251,14 +297,31 @@ public class BossProgressionManager : MonoBehaviour
     {
         if (bossComboGoalText == null) return;
 
+        int curCombo = Mathf.Min(GetCurrentPlayerCombo(), CurrentRequiredCombo);
+
+        // Chỉ cập nhật UI Text khi giá trị thực sự thay đổi để tránh tạo chuỗi mới mỗi frame
+        if (curCombo == lastHudCombo &&
+            CurrentRequiredCombo == lastHudRequiredCombo &&
+            IsBossAlive == lastHudBossAlive &&
+            BossEncounterIndex == lastHudBossIndex &&
+            CurrentRequiredParries == lastHudParries)
+        {
+            return;
+        }
+
+        lastHudCombo = curCombo;
+        lastHudRequiredCombo = CurrentRequiredCombo;
+        lastHudBossAlive = IsBossAlive;
+        lastHudBossIndex = BossEncounterIndex;
+        lastHudParries = CurrentRequiredParries;
+
         if (IsBossAlive)
         {
             bossComboGoalText.text = $"BOSS #{BossEncounterIndex} - PARRY: {CurrentRequiredParries}x";
         }
         else
         {
-            int cur = Mathf.Min(GetCurrentPlayerCombo(), CurrentRequiredCombo);
-            bossComboGoalText.text = string.Format(goalFormat, cur, CurrentRequiredCombo);
+            bossComboGoalText.text = string.Format(goalFormat, curCombo, CurrentRequiredCombo);
         }
     }
 }

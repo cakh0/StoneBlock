@@ -16,13 +16,10 @@ public class GameFlowManager : MonoBehaviour
     public Spawner spawner;
     public TextMeshProUGUI liveScoreText;
 
-    [Header("FMOD Nhạc nền (BGM) chung, Player Roar & Kết thúc")]
+    [Header("FMOD Nhạc nền (BGM) chung & Kết thúc")]
     [FormerlySerializedAs("bgmEvent")]
     [Tooltip("1 bản nhạc nền chung phát trước khi Boss xuất hiện và sau khi hết theme của Boss")]
     public EventReference commonBgmEvent;
-    [Tooltip("Tiếng gầm đáp trả của người chơi sau khi Boss gầm xong")]
-    public EventReference playerRoarEvent;
-    public EventReference winEvent;
     public EventReference gameOverEvent;
 
     [Header("Điều chỉnh âm lượng riêng trên GameManager")]
@@ -40,13 +37,6 @@ public class GameFlowManager : MonoBehaviour
     public TextMeshProUGUI highScoreText;
     public GameObject newBestBadge;
     public Button restartButton;
-
-    [Header("UI Bảng Win (Chiến thắng)")]
-    public GameObject winPanel;
-    public TextMeshProUGUI winFinalScoreText;
-    public TextMeshProUGUI winHighScoreText;
-    public GameObject winNewBestBadge;
-    public Button winRestartButton;
 
     public bool isPlaying => !isRunEnded;
     public bool isGameStarted => !isRunEnded;
@@ -97,8 +87,6 @@ public class GameFlowManager : MonoBehaviour
 
         if (gameOverPanel != null) gameOverPanel.SetActive(false);
         if (newBestBadge != null) newBestBadge.SetActive(false);
-        if (winPanel != null) winPanel.SetActive(false);
-        if (winNewBestBadge != null) winNewBestBadge.SetActive(false);
 
         PlayCommonBGM();
     }
@@ -136,9 +124,6 @@ public class GameFlowManager : MonoBehaviour
         {
             if (gameOverPanel == null)
                 gameOverPanel = canvas.transform.Find("GameOverPanel")?.gameObject;
-
-            if (winPanel == null)
-                winPanel = canvas.transform.Find("WinPanel")?.gameObject;
         }
 
         if (gameOverPanel != null)
@@ -156,24 +141,6 @@ public class GameFlowManager : MonoBehaviour
             {
                 restartButton.onClick.RemoveListener(RestartGame);
                 restartButton.onClick.AddListener(RestartGame);
-            }
-        }
-
-        if (winPanel != null)
-        {
-            if (winFinalScoreText == null)
-                winFinalScoreText = winPanel.transform.Find("FinalScoreText")?.GetComponent<TextMeshProUGUI>();
-            if (winHighScoreText == null)
-                winHighScoreText = winPanel.transform.Find("HighScoreText")?.GetComponent<TextMeshProUGUI>();
-            if (winNewBestBadge == null)
-                winNewBestBadge = winPanel.transform.Find("NewBestBadge")?.gameObject;
-            if (winRestartButton == null)
-                winRestartButton = winPanel.GetComponentInChildren<Button>(true);
-
-            if (winRestartButton != null)
-            {
-                winRestartButton.onClick.RemoveListener(RestartGame);
-                winRestartButton.onClick.AddListener(RestartGame);
             }
         }
     }
@@ -307,68 +274,8 @@ public class GameFlowManager : MonoBehaviour
         }
     }
 
-    public void TriggerWin()
-    {
-        if (isRunEnded) return;
-        isRunEnded = true;
-
-        AutoBindPanels();
-
-        if (spawner != null) spawner.StopSpawning();
-        StopAndReleaseBGM(true);
-
-        PlayEndAudio(winEvent);
-
-        EvaluateHighScore(out int currentScore, out int savedHighScore, out bool isNewBest);
-
-        if (winPanel == null && gameOverPanel != null)
-        {
-            GameObject clonedWin = Instantiate(gameOverPanel, gameOverPanel.transform.parent);
-            clonedWin.name = "WinPanel";
-            winPanel = clonedWin;
-
-            Button btn = clonedWin.GetComponentInChildren<Button>(true);
-            winRestartButton = btn;
-
-            foreach (TextMeshProUGUI tmp in clonedWin.GetComponentsInChildren<TextMeshProUGUI>(true))
-            {
-                if (tmp.gameObject.name == "FinalScoreText") winFinalScoreText = tmp;
-                else if (tmp.gameObject.name == "HighScoreText") winHighScoreText = tmp;
-                else if (btn != null && tmp.transform.IsChildOf(btn.transform)) continue;
-                else if (tmp.gameObject.name == "NewBestBadge" || (tmp.transform.parent != null && tmp.transform.parent.name == "NewBestBadge")) continue;
-                else
-                {
-                    tmp.text = "YOU WIN!";
-                    tmp.color = new Color(1f, 0.85f, 0.15f, 1f);
-                }
-            }
-
-            Transform badgeTrans = clonedWin.transform.Find("NewBestBadge");
-            if (badgeTrans != null) winNewBestBadge = badgeTrans.gameObject;
-
-            if (winRestartButton != null)
-            {
-                winRestartButton.onClick.RemoveListener(RestartGame);
-                winRestartButton.onClick.AddListener(RestartGame);
-            }
-        }
-
-        if (winFinalScoreText != null) winFinalScoreText.text = $"SCORE: {currentScore}";
-        if (winHighScoreText != null) winHighScoreText.text = $"HIGH SCORE: {savedHighScore}";
-
-        if (winPanel != null)
-        {
-            winPanel.SetActive(true);
-            winPanel.transform.SetAsLastSibling();
-        }
-
-        if (winNewBestBadge != null)
-        {
-            winNewBestBadge.SetActive(isNewBest);
-        }
-
-        Time.timeScale = 0f;
-    }
+    // Giữ hàm rỗng để tránh lỗi biên dịch nếu script khác còn gọi tới
+    public void TriggerWin() { }
 
     public void TriggerGameOver()
     {
@@ -418,7 +325,6 @@ public class GameFlowManager : MonoBehaviour
 
     public void RestartGame()
     {
-        // Dừng ngay lập tức nhạc nền và nhạc Win/GameOver trước khi tải lại Scene
         StopAndReleaseEndAudio(true);
         StopAndReleaseBGM(true);
 
@@ -431,6 +337,7 @@ public class GameFlowManager : MonoBehaviour
         StopAndReleaseEndAudio(true);
         StopAndReleaseBGM(true);
     }
+
     [Header("Hệ số âm lượng từ Settings (0 - 1)")]
     [Range(0f, 1f)] public float userBgmVolume = 1f;
     [Range(0f, 1f)] public float userSfxVolume = 1f;
@@ -438,8 +345,6 @@ public class GameFlowManager : MonoBehaviour
     public void SetUserBgmVolume(float volume)
     {
         userBgmVolume = Mathf.Clamp01(volume);
-        // Cập nhật trực tiếp EventInstance nhạc nền đang chạy trong GameFlowManager
-        // (Đổi tên "bgmInstance" / "currentBgmInstance" cho khớp biến EventInstance BGM trong file của bạn)
         foreach (var field in GetType().GetFields(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic))
         {
             if (field.FieldType == typeof(FMOD.Studio.EventInstance))

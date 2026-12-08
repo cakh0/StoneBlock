@@ -507,7 +507,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 302d41825c230564f9129ce97df3a026, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::HitZone
-  hitKey: 0
+  hitKey: 102
   perfectRange: 0.65
   greatRange: 1.35
   laneToleranceY: 1.1
@@ -1043,31 +1043,41 @@ MonoBehaviour:
   - {fileID: 2923824541409377877, guid: df996a2d9d13cc74fa687d87cf54ef7f, type: 3}
   - {fileID: 2923824541409377877, guid: d9aed46041ad78b4b9c73bf8ab01fad2, type: 3}
   - {fileID: 2923824541409377877, guid: 991aa39ae23304f49a33fcf291cb39bd, type: 3}
+  - {fileID: 2923824541409377877, guid: cf1e5c9e16c06984fa432c913aa50276, type: 3}
   randomBossSelection: 1
   avoidSameBossTwice: 1
+  bossSpawnPoint: {fileID: 686589677}
+  bossSpawnOffsetY: 0
   normalEnemyPrefab: {fileID: 8957739225481563206, guid: 985f16e0f094e5b42916a24c43b2df39, type: 3}
   holdEnemyPrefab: {fileID: 0}
   groundSpawnPoint: {fileID: 686589677}
   airSpawnPoint: {fileID: 698315806}
+  autoAdjustSpawnForScreenRatio: 1
+  rightOffscreenPadding: 1.6
+  syncSpawnYWithHitZone: 1
+  disableShadowOnSpawnedEnemies: 1
   useAutoGenerate: 1
   holdNoteChance: 0
   doubleLaneChance: 0.048
+  maxActiveEnemiesOnScreen: 10
+  hardMinSpawnDelay: 0.39
+  doubleLaneExtraDelay: 0.278
   enableEndlessSpeedScaling: 1
-  speedIncreasePerSecond: 0.01
-  speedIncreasePerWave: 0.05
+  speedIncreasePerSecond: 0.005
+  speedIncreasePerWave: 0.01
   maxSpeedMultiplier: 1.2
-  updateActiveEnemiesRealtime: 0
+  updateActiveEnemiesRealtime: 1
   showSpeedOnWaveUI: 1
-  startDelay: 5
+  startDelay: 4
   initialSpawnInterval: 0.6
   minSpawnInterval: 0.2
   spawnAccelerationPerWave: 0.06
   holdNoteExtraDelay: 0.45
-  baseComboToBoss: 15
+  baseComboToBoss: 30
   extraComboPerWave: 10
   maxComboToBoss: 60
   minCreepsBeforeBoss: 3
-  healOnBossDefeat: 1
+  healOnBossDefeat: 5
   levelText: {fileID: 0}
 --- !u!4 &460129995
 Transform:
@@ -1105,20 +1115,6 @@ MonoBehaviour:
       Data3: -1970055546
       Data4: 591273075
     Path: event:/BGM2
-  playerRoarEvent:
-    Guid:
-      Data1: -1243252063
-      Data2: 1116725247
-      Data3: 447914896
-      Data4: -1835435651
-    Path: event:/SFX_Roar_01
-  winEvent:
-    Guid:
-      Data1: -169703342
-      Data2: 1123746366
-      Data3: -1395279707
-      Data4: 1775273814
-    Path: event:/SFX_Win_Loss
   gameOverEvent:
     Guid:
       Data1: -169703342
@@ -1138,11 +1134,6 @@ MonoBehaviour:
   highScoreText: {fileID: 1975866661}
   newBestBadge: {fileID: 795857577}
   restartButton: {fileID: 1319002564}
-  winPanel: {fileID: 0}
-  winFinalScoreText: {fileID: 0}
-  winHighScoreText: {fileID: 0}
-  winNewBestBadge: {fileID: 0}
-  winRestartButton: {fileID: 0}
   userBgmVolume: 1
   userSfxVolume: 1
 --- !u!114 &460129997
@@ -1357,7 +1348,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: edfef620f4a108849a66a3812d3c3c34, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::GameOverResultEnhancer
-  resultCharacterSprite: {fileID: -7377710494605281810, guid: 9131fd8e04731c44f9d2c1e66de87ab2, type: 3}
+  resultCharacterSprite: {fileID: 6255908685046270912, guid: e81c9c8182e7b6c4aa1bbc50dfcd737d, type: 3}
   targetPortraitGraphic: {fileID: 0}
   gameOverPanelRect: {fileID: 793657655}
   restartButton: {fileID: 1319002564}
@@ -1893,7 +1884,7 @@ Transform:
   m_GameObject: {fileID: 686589676}
   serializedVersion: 2
   m_LocalRotation: {x: -0, y: -0, z: -0, w: 1}
-  m_LocalPosition: {x: 10.77064, y: -3.32, z: 0}
+  m_LocalPosition: {x: 10.77064, y: -4.45, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -2011,12 +2002,12 @@ SpriteRenderer:
   m_SortingLayer: 0
   m_SortingOrder: -20
   m_MaskInteraction: 0
-  m_Sprite: {fileID: -5398907469568494585, guid: f51c8e4f25f21ba47b9deb96a1b2c275, type: 3}
+  m_Sprite: {fileID: 3351086938090654041, guid: e83caef59903c1e4c931678d9b223f58, type: 3}
   m_Color: {r: 1, g: 1, b: 1, a: 1}
   m_FlipX: 1
   m_FlipY: 0
   m_DrawMode: 0
-  m_Size: {x: 19.2, y: 10.8}
+  m_Size: {x: 27.521679, y: 15.36}
   m_AdaptiveModeThreshold: 0.5
   m_SpriteTileMode: 0
   m_WasSpriteAssigned: 1
@@ -2108,8 +2099,8 @@ Transform:
   m_GameObject: {fileID: 753694894}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: -6.54, y: -1.73, z: 0}
-  m_LocalScale: {x: 1.5, y: 1.5, z: 1.5}
+  m_LocalPosition: {x: -6.54, y: -2.7, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 1
   m_Children:
   - {fileID: 859093127}
@@ -2149,12 +2140,12 @@ MonoBehaviour:
   hpText: {fileID: 559286880}
   playerHurtEvent:
     Guid:
-      Data1: -1156014617
-      Data2: 1147008698
-      Data3: -1178195326
-      Data4: 891416498
-    Path: event:/SFX_Hit
-  playerSprite: {fileID: 753694895}
+      Data1: 0
+      Data2: 0
+      Data3: 0
+      Data4: 0
+    Path: 
+  playerSprite: {fileID: 859093129}
   damageFlashColor: {r: 1, g: 0.3, b: 0.3, a: 1}
   flashDuration: 0.15
 --- !u!1 &783024599
@@ -2495,7 +2486,7 @@ Transform:
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
   m_LocalPosition: {x: -0.25, y: -0.09, z: 0}
-  m_LocalScale: {x: 0.4, y: 0.4, z: 0.4}
+  m_LocalScale: {x: 0.6, y: 0.6, z: 0.6}
   m_ConstrainProportionsScale: 1
   m_Children: []
   m_Father: {fileID: 753694896}
@@ -2512,8 +2503,8 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 6a70fdf0c505a9449a50cadc7e8b2882, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::FloatingEffect
-  floatSpeed: 1.5
-  floatAmplitude: 0.1
+  floatSpeed: 3
+  floatAmplitude: 0.2
 --- !u!212 &859093129
 SpriteRenderer:
   serializedVersion: 2
@@ -2563,9 +2554,9 @@ SpriteRenderer:
   m_SortingLayer: 0
   m_SortingOrder: 5
   m_MaskInteraction: 0
-  m_Sprite: {fileID: -7377710494605281810, guid: 9131fd8e04731c44f9d2c1e66de87ab2, type: 3}
+  m_Sprite: {fileID: 6255908685046270912, guid: e81c9c8182e7b6c4aa1bbc50dfcd737d, type: 3}
   m_Color: {r: 1, g: 1, b: 1, a: 1}
-  m_FlipX: 0
+  m_FlipX: 1
   m_FlipY: 0
   m_DrawMode: 0
   m_Size: {x: 2.21, y: 2.31}
@@ -2585,11 +2576,10 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 6ec16aa5409f58b499ed40b4d77ef533, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::PlayerAction
-  normalSprite: {fileID: -7377710494605281810, guid: 9131fd8e04731c44f9d2c1e66de87ab2, type: 3}
-  groundAttackSprite: {fileID: -4585801388626156583, guid: 596d67948cd666a4d8d92898ed6cd954, type: 3}
-  airAttackSprite: {fileID: 7766328632191098310, guid: ffeee527ecbfdf141bcfbcbde3b3d9d4, type: 3}
-  roarSprite: {fileID: 8438686959088614771, guid: a756beb5765e3544592c292d93865eef, type: 3}
-  targetSpriteRenderer: {fileID: 0}
+  normalSprite: {fileID: 6255908685046270912, guid: e81c9c8182e7b6c4aa1bbc50dfcd737d, type: 3}
+  groundAttackSprite: {fileID: 6255908685046270912, guid: e81c9c8182e7b6c4aa1bbc50dfcd737d, type: 3}
+  airAttackSprite: {fileID: 6255908685046270912, guid: e81c9c8182e7b6c4aa1bbc50dfcd737d, type: 3}
+  targetSpriteRenderer: {fileID: 859093129}
   attackSpriteDuration: 0.22
   airHitZone: {fileID: 166981081}
   groundHitZone: {fileID: 2122433793}
@@ -3593,12 +3583,12 @@ SpriteRenderer:
   m_SortingLayer: 0
   m_SortingOrder: -20
   m_MaskInteraction: 0
-  m_Sprite: {fileID: -5398907469568494585, guid: f51c8e4f25f21ba47b9deb96a1b2c275, type: 3}
+  m_Sprite: {fileID: 3351086938090654041, guid: e83caef59903c1e4c931678d9b223f58, type: 3}
   m_Color: {r: 1, g: 1, b: 1, a: 1}
   m_FlipX: 0
   m_FlipY: 0
   m_DrawMode: 0
-  m_Size: {x: 19.2, y: 10.8}
+  m_Size: {x: 27.521679, y: 15.36}
   m_AdaptiveModeThreshold: 0.5
   m_SpriteTileMode: 0
   m_WasSpriteAssigned: 1
@@ -4331,7 +4321,7 @@ Transform:
   m_GameObject: {fileID: 2122433791}
   serializedVersion: 2
   m_LocalRotation: {x: -0, y: -0, z: -0, w: 1}
-  m_LocalPosition: {x: -3.22936, y: -3.4422998, z: 0}
+  m_LocalPosition: {x: -3.22936, y: -4.45, z: 0}
   m_LocalScale: {x: 1.5, y: 1.5, z: 1.5}
   m_ConstrainProportionsScale: 0
   m_Children:
@@ -4350,7 +4340,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 302d41825c230564f9129ce97df3a026, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::HitZone
-  hitKey: 0
+  hitKey: 106
   perfectRange: 0.65
   greatRange: 1.35
   laneToleranceY: 1.1

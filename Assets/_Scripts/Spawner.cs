@@ -38,8 +38,16 @@ public class Spawner : MonoBehaviour
 
     [Header("Cài đặt Spawn Creeps (Endless)")]
     public bool useAutoGenerate = true;
-    [Range(0f, 1f)] public float holdNoteChance = 0.25f;
-    [Range(0f, 0.6f)] public float doubleLaneChance = 0.28f;
+    [Range(0f, 1f)] public float holdNoteChance = 0.22f;
+    [Range(0f, 0.5f)] public float doubleLaneChance = 0.12f;
+
+    [Header("Giới hạn mật độ quái (Chống dày đặc & Drop FPS Mobile)")]
+    [Tooltip("Số lượng quái thường tối đa được phép tồn tại cùng lúc trên màn hình")]
+    [Range(1, 10)] public int maxActiveEnemiesOnScreen = 4;
+    [Tooltip("Thời gian nghỉ cứng tối thiểu (giây) giữa 2 lần spawn, không bao giờ thấp hơn mức này")]
+    [Range(0.3f, 2f)] public float hardMinSpawnDelay = 0.55f;
+    [Tooltip("Thời gian nghỉ cộng thêm sau khi spawn quái 2 lane cùng lúc")]
+    [Range(0f, 1.5f)] public float doubleLaneExtraDelay = 0.35f;
 
     [Header("Tăng tốc độ di chuyển của quái (Endless Scaling)")]
     public bool enableEndlessSpeedScaling = true;
@@ -55,10 +63,10 @@ public class Spawner : MonoBehaviour
     public bool showSpeedOnWaveUI = true;
 
     [Header("Cân bằng nhịp độ & Ngưỡng Combo gọi Boss (Tối đa 60)")]
-    public float startDelay = 0.8f;
-    public float initialSpawnInterval = 0.62f;
-    public float minSpawnInterval = 0.26f;
-    public float spawnAccelerationPerWave = 0.08f;
+    public float startDelay = 0.9f;
+    public float initialSpawnInterval = 1.05f;
+    public float minSpawnInterval = 0.55f;
+    public float spawnAccelerationPerWave = 0.05f;
     public float holdNoteExtraDelay = 0.35f;
 
     [Tooltip("Số Combo cần đạt để gọi Boss đầu tiên (Wave 1)")]
@@ -90,7 +98,9 @@ public class Spawner : MonoBehaviour
     private int lastComboDisplayed = -1;
     private bool isSpawning = false;
     private bool isBossWaveActive = false;
+    private bool lastWasDoubleLane = false;
 
+    private readonly List<GameObject> activeEnemies = new List<GameObject>();
     private ScoreManager cachedScoreManager;
     private Func<int> comboGetter;
     private GameObject cleanNormalTemplate;
@@ -108,6 +118,7 @@ public class Spawner : MonoBehaviour
         ResolveScoreManagerComboGetter();
         PrepareCleanEnemyTemplates();
 
+        activeEnemies.Clear();
         currentWaveIndex = 0;
         lastBossPrefabIndex = -1;
         waveStartCombo = 0;
@@ -118,6 +129,7 @@ public class Spawner : MonoBehaviour
         spawnTimer = startDelay;
         isSpawning = true;
         isBossWaveActive = false;
+        lastWasDoubleLane = false;
 
         PrepareNextWave(currentWaveIndex);
     }
@@ -285,9 +297,31 @@ public class Spawner : MonoBehaviour
         spawnTimer -= dt;
         if (spawnTimer <= 0f)
         {
-            SpawnRandomWave();
-            float intervalScale = Mathf.Lerp(1f, 0.72f, Mathf.InverseLerp(1f, maxSpeedMultiplier, CurrentEnemySpeedMultiplier));
-            spawnTimer = currentBaseInterval * intervalScale * UnityEngine.Random.Range(0.82f, 1.08f);
+            PruneInactiveEnemies();
+
+            // Chặn spawn nếu trên màn hình đã đủ số lượng quái tối đa
+            if (activeEnemies.Count >= maxActiveEnemiesOnScreen)
+            {
+                spawnTimer = 0.15f;
+                return;
+            }
+
+            float extraDelay = SpawnRandomWave();
+            float intervalScale = Mathf.Lerp(1f, 0.78f, Mathf.InverseLerp(1f, maxSpeedMultiplier, CurrentEnemySpeedMultiplier));
+            float rawInterval = currentBaseInterval * intervalScale * UnityEngine.Random.Range(0.88f, 1.12f);
+
+            spawnTimer = Mathf.Max(hardMinSpawnDelay, rawInterval) + extraDelay;
+        }
+    }
+
+    private void PruneInactiveEnemies()
+    {
+        for (int i = activeEnemies.Count - 1; i >= 0; i--)
+        {
+            if (activeEnemies[i] == null || !activeEnemies[i].activeInHierarchy)
+            {
+                activeEnemies.RemoveAt(i);
+            }
         }
     }
 
@@ -342,6 +376,8 @@ public class Spawner : MonoBehaviour
 
     public void RegisterEnemyKill()
     {
+        PruneInactiveEnemies();
+
         if (isBossWaveActive) return;
 
         enemiesKilledCount++;
@@ -483,26 +519,26 @@ public class Spawner : MonoBehaviour
         return comboGetter != null ? comboGetter() : 0;
     }
 
-    private void SpawnRandomWave()
+    private float SpawnRandomWave()
     {
-        if (normalEnemyPrefab == null) return;
+        if (normalEnemyPrefab == null) return 0f;
 
-        if (UnityEngine.Random.value < doubleLaneChance)
+        bool canSpawnDouble = !lastWasDoubleLane && (activeEnemies.Count + 2 <= maxActiveEnemiesOnScreen);
+        if (canSpawnDouble && UnityEngine.Random.value < doubleLaneChance)
         {
+            lastWasDoubleLane = true;
             SpawnAtLane(groundSpawnPoint, false);
             SpawnAtLane(airSpawnPoint, false);
-            return;
+            return doubleLaneExtraDelay;
         }
 
+        lastWasDoubleLane = false;
         Transform chosenLane = (UnityEngine.Random.value < 0.5f) ? groundSpawnPoint : airSpawnPoint;
         bool spawnHold = (holdEnemyPrefab != null) && (UnityEngine.Random.value < holdNoteChance);
 
         SpawnAtLane(chosenLane, spawnHold);
 
-        if (spawnHold)
-        {
-            spawnTimer += holdNoteExtraDelay;
-        }
+        return spawnHold ? holdNoteExtraDelay : 0f;
     }
 
     private void SpawnAtLane(Transform spawnPoint, bool isHold)
@@ -520,6 +556,8 @@ public class Spawner : MonoBehaviour
         {
             enemyObj.SetActive(true);
         }
+
+        activeEnemies.Add(enemyObj);
 
         EnemyMovement movement = enemyObj.GetComponent<EnemyMovement>();
         if (movement != null)

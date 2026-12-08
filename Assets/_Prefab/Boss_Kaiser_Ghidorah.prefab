@@ -1,0 +1,276 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!1 &5968187407531069600
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 8575189998783155414}
+  - component: {fileID: 1620952826117281342}
+  - component: {fileID: 2923824541409377877}
+  - component: {fileID: 2608397846746620500}
+  - component: {fileID: 1940732146092887215}
+  - component: {fileID: -6872387450938172776}
+  m_Layer: 0
+  m_Name: Boss_Kaiser_Ghidorah
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &8575189998783155414
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 5968187407531069600}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 6.07, y: 0, z: 0}
+  m_LocalScale: {x: 0.2, y: 0.2, z: 0.2}
+  m_ConstrainProportionsScale: 1
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!212 &1620952826117281342
+SpriteRenderer:
+  serializedVersion: 2
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 5968187407531069600}
+  m_Enabled: 1
+  m_CastShadows: 0
+  m_ReceiveShadows: 0
+  m_DynamicOccludee: 1
+  m_StaticShadowCaster: 0
+  m_MotionVectors: 1
+  m_LightProbeUsage: 1
+  m_ReflectionProbeUsage: 1
+  m_RayTracingMode: 0
+  m_RayTraceProcedural: 0
+  m_RayTracingAccelStructBuildFlagsOverride: 0
+  m_RayTracingAccelStructBuildFlags: 1
+  m_SmallMeshCulling: 1
+  m_ForceMeshLod: -1
+  m_MeshLodSelectionBias: 0
+  m_RenderingLayerMask: 1
+  m_RendererPriority: 0
+  m_Materials:
+  - {fileID: 2100000, guid: a97c105638bdf8b4a8650670310a4cd3, type: 2}
+  m_StaticBatchInfo:
+    firstSubMesh: 0
+    subMeshCount: 0
+  m_StaticBatchRoot: {fileID: 0}
+  m_ProbeAnchor: {fileID: 0}
+  m_LightProbeVolumeOverride: {fileID: 0}
+  m_ScaleInLightmap: 1
+  m_ReceiveGI: 1
+  m_PreserveUVs: 0
+  m_IgnoreNormalsForChartDetection: 0
+  m_ImportantGI: 0
+  m_StitchLightmapSeams: 1
+  m_SelectedEditorRenderState: 0
+  m_MinimumChartSize: 4
+  m_AutoUVMaxDistance: 0.5
+  m_AutoUVMaxAngle: 89
+  m_LightmapParameters: {fileID: 0}
+  m_GlobalIlluminationMeshLod: 0
+  m_SortingLayerID: 0
+  m_SortingLayer: 0
+  m_SortingOrder: 0
+  m_MaskInteraction: 0
+  m_Sprite: {fileID: -6829758863730757006, guid: 8750ceeaa9216d449ade79e33582d5c0, type: 3}
+  m_Color: {r: 1, g: 1, b: 1, a: 1}
+  m_FlipX: 0
+  m_FlipY: 0
+  m_DrawMode: 0
+  m_Size: {x: 1.11, y: 0.99}
+  m_AdaptiveModeThreshold: 0.5
+  m_SpriteTileMode: 0
+  m_WasSpriteAssigned: 1
+  m_SpriteSortPoint: 0
+--- !u!114 &2923824541409377877
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 5968187407531069600}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 8cb58dc8093a1964a9f665a5b2aecc0f, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::BossController
+  bossDisplayName: King G
+  bossThreatTitle: 'THREAT LEVEL: KAIJU'
+  mouthOffset: {x: -0.9, y: 0.1}
+  shockwaveCount: 4
+  shockwaveColor: {r: 1, g: 0.88, b: 0.35, a: 0.95}
+  useCupheadStyleIntroUI: 1
+  warningMainText: WARNING!
+  warningSubText: A KAIJU BRAWL IS BREWING!
+  customVintageFont: {fileID: 0}
+  flyable: 1
+  airHoverAmplitude: 0.18
+  airHoverFrequency: 3.2
+  alignWithHitZoneLanes: 1
+  bossGroundYOffset: 0
+  useParryKillCount: 1
+  scaleParriesByWave: 1
+  parriesToKillBoss: 35
+  extraParriesPerWave: 5
+  maxParriesToKillBoss: 12
+  maxBossHP: 6
+  bossRestX: 6.2
+  enableEndlessBossScaling: 1
+  syncWithSpawnerSpeed: 1
+  fireInterval: 0.75
+  minFireInterval: 0.42
+  fireIntervalDropPerSecond: 0.015
+  fireAccelerationPerWave: 0.06
+  bulletSpeed: 14
+  maxBulletSpeed: 15.5
+  bulletSpeedGainPerSecond: 0.14
+  bulletSpeedBonusPerWave: 0.45
+  parryChance: 0.151
+  doubleLaneAttackChance: 0.04
+  dualParryChance: 1
+  bossBulletPrefab: {fileID: 9193825446185423160, guid: 73c053bb3f44d484f9d0f7e10524a8db, type: 3}
+  normalBulletSprite: {fileID: -2137417450739616282, guid: 35264028a39d1f146a27e260ec82f0b1, type: 3}
+  parryBulletSprite: {fileID: -4265453865949596824, guid: 35264028a39d1f146a27e260ec82f0b1, type: 3}
+  bossBgmEvent:
+    Guid:
+      Data1: -792983861
+      Data2: 1148613501
+      Data3: 2073558192
+      Data4: 564919330
+    Path: event:/BGM_Stage1
+  warningSirenEvent:
+    Guid:
+      Data1: -1530143697
+      Data2: 1317165597
+      Data3: 297200295
+      Data4: -495612503
+    Path: event:/SFX_Warning
+  roarEvent:
+    Guid:
+      Data1: 404432340
+      Data2: 1148839437
+      Data3: 985977518
+      Data4: -1559704557
+    Path: event:/SFX_Roar_02
+  shootEvent:
+    Guid:
+      Data1: 0
+      Data2: 0
+      Data3: 0
+      Data4: 0
+    Path: 
+  parryEvent:
+    Guid:
+      Data1: -1043189822
+      Data2: 1175662319
+      Data3: -600895823
+      Data4: -245552973
+    Path: event:/SFX_Parry
+  bossHitEvent:
+    Guid:
+      Data1: 0
+      Data2: 0
+      Data3: 0
+      Data4: 0
+    Path: 
+  bossDefeatEvent:
+    Guid:
+      Data1: -1272677996
+      Data2: 1307257168
+      Data3: -1479314301
+      Data4: -1100115096
+    Path: event:/SFX_Deafed
+  warningDuration: 4
+  roarDuration: 1.35
+  roarShakeMagnitude: 0.28
+  deathExplosionPrefab: {fileID: 0}
+  deathExplosionBursts: 7
+  deathShakeMagnitude: 0.35
+  airParryKey: 102
+  groundParryKey: 106
+  spawner: {fileID: 0}
+  groundSpawnPoint: {fileID: 0}
+  airSpawnPoint: {fileID: 0}
+  playerTransform: {fileID: 0}
+  warningPanel: {fileID: 0}
+  warningCanvasGroup: {fileID: 0}
+  bossIntroBanner: {fileID: 0}
+  bossBannerCanvasGroup: {fileID: 0}
+  bossNameText: {fileID: 0}
+  bossSubtitleText: {fileID: 0}
+  bossHpContainer: {fileID: 0}
+  bossHpSlider: {fileID: 0}
+  bossHpText: {fileID: 0}
+--- !u!114 &2608397846746620500
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 5968187407531069600}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 6a70fdf0c505a9449a50cadc7e8b2882, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::FloatingEffect
+  floatSpeed: 3.2
+  floatAmplitude: 0.25
+--- !u!114 &1940732146092887215
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 5968187407531069600}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 048e5635ea7ba554c9a940d050590711, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::CharacterShadow
+  customShadowSprite: {fileID: 0}
+  shadowSize: {x: 1.85, y: 0.42}
+  shadowColor: {r: 0, g: 0, b: 0, a: 1}
+  shadowOpacity: 0.7
+  edgeSoftness: 0.25
+  targetRenderer: {fileID: 1620952826117281342}
+  footOffset: {x: 0, y: 0.04}
+  lockShadowOnGround: 1
+  scaleWithHeight: 1
+  minScaleAtMaxHeight: 0.55
+  minimumCharacterOrder: 5
+--- !u!114 &-6872387450938172776
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 5968187407531069600}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 048e5635ea7ba554c9a940d050590711, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::CharacterShadow
+  customShadowSprite: {fileID: 0}
+  shadowSize: {x: 1.85, y: 0.42}
+  shadowColor: {r: 0, g: 0, b: 0, a: 1}
+  shadowOpacity: 0.55
+  edgeSoftness: 0.45
+  targetRenderer: {fileID: 1620952826117281342}
+  footOffset: {x: 0, y: 0.04}
+  lockShadowOnGround: 1
+  scaleWithHeight: 1
+  minScaleAtMaxHeight: 0.55
+  minimumCharacterOrder: 5

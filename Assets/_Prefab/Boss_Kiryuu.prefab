@@ -29,7 +29,7 @@ Transform:
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
   m_LocalPosition: {x: 6.07, y: 0, z: 0}
-  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_LocalScale: {x: 0.2, y: 0.2, z: 0.2}
   m_ConstrainProportionsScale: 1
   m_Children: []
   m_Father: {fileID: 0}
@@ -83,12 +83,12 @@ SpriteRenderer:
   m_SortingLayer: 0
   m_SortingOrder: 0
   m_MaskInteraction: 0
-  m_Sprite: {fileID: 5278536381013549388, guid: 334c41bcb4253cc40982c4bcb1d8cfd7, type: 3}
+  m_Sprite: {fileID: -9170492743377833961, guid: b96ef30cc2fe7b44cb1fcdabd5675ed9, type: 3}
   m_Color: {r: 1, g: 1, b: 1, a: 1}
   m_FlipX: 1
   m_FlipY: 0
   m_DrawMode: 0
-  m_Size: {x: 1.11, y: 0.99}
+  m_Size: {x: 20.48, y: 20.48}
   m_AdaptiveModeThreshold: 0.5
   m_SpriteTileMode: 0
   m_WasSpriteAssigned: 1
@@ -110,11 +110,20 @@ MonoBehaviour:
   mouthOffset: {x: -0.9, y: 0.35}
   shockwaveCount: 4
   shockwaveColor: {r: 0.25943398, g: 0.88867664, b: 1, a: 0.95}
+  useCupheadStyleIntroUI: 1
+  warningMainText: WARNING!
+  warningSubText: A KAIJU BRAWL IS BREWING!
+  customVintageFont: {fileID: 0}
+  flyable: 0
+  airHoverAmplitude: 0.18
+  airHoverFrequency: 3.2
   alignWithHitZoneLanes: 1
   bossGroundYOffset: 0
   useParryKillCount: 1
+  scaleParriesByWave: 1
   parriesToKillBoss: 20
-  extraParriesPerWave: 0
+  extraParriesPerWave: 5
+  maxParriesToKillBoss: 12
   maxBossHP: 6
   bossRestX: 6.2
   enableEndlessBossScaling: 1
@@ -123,7 +132,7 @@ MonoBehaviour:
   minFireInterval: 0.42
   fireIntervalDropPerSecond: 0.015
   fireAccelerationPerWave: 0.06
-  bulletSpeed: 15
+  bulletSpeed: 12
   maxBulletSpeed: 16.5
   bulletSpeedGainPerSecond: 0.14
   bulletSpeedBonusPerWave: 0.45
@@ -185,16 +194,6 @@ MonoBehaviour:
   warningDuration: 4
   roarDuration: 1.35
   roarShakeMagnitude: 0.28
-  playerRoarEventOverride:
-    Guid:
-      Data1: 0
-      Data2: 0
-      Data3: 0
-      Data4: 0
-    Path: 
-  playerRoarDuration: 1.15
-  playerRoarShakeMagnitude: 0.34
-  playerShockwaveColor: {r: 0.25, g: 0.9, b: 1, a: 0.95}
   deathExplosionPrefab: {fileID: 0}
   deathExplosionBursts: 7
   deathShakeMagnitude: 0.35
