@@ -1,5 +1,4 @@
 using System.Collections.Generic;
-using System.Reflection;
 using UnityEngine;
 using UnityEngine.UI;
 using UnityEngine.EventSystems;
@@ -50,12 +49,15 @@ public class CupheadSettingsUI : MonoBehaviour
 
     private Canvas targetCanvas;
     private GameObject overlayRoot;
+    private Canvas overlayCanvas;
+    private GraphicRaycaster overlayRaycaster;
+
     private GameObject mainPageContainer;
     private GameObject audioPageContainer;
     private GameObject visualPageContainer;
     private GameObject controlsPageContainer;
 
-    private readonly List<TextMeshProUGUI> mainMenuLabels = new List<TextMeshProUGUI>();
+    private readonly List<TextMeshProUGUI> mainMenuLabels = new List<TextMeshProUGUI>(5);
     private int selectedMainIndex = 0;
     private int selectedAudioRow = 0;
     private MenuPage currentPage = MenuPage.Main;
@@ -81,6 +83,10 @@ public class CupheadSettingsUI : MonoBehaviour
     private float baseBossSfx = 1f;
     private float baseUiEndSfx = 1f;
 
+    private bool hasCachedVcas = false;
+    private VCA cachedBgmVca;
+    private VCA cachedSfxVca;
+
     private static Sprite paperCardSprite;
     private static Sprite borderFrameSprite;
 
@@ -101,7 +107,21 @@ public class CupheadSettingsUI : MonoBehaviour
     public void BuildInEditorPreview()
     {
         BuildVintageSettingsUI();
-        if (overlayRoot != null) overlayRoot.SetActive(true);
+        SetOverlayVisible(true);
+    }
+
+    private void SetOverlayVisible(bool visible)
+    {
+        if (overlayRoot == null) return;
+
+        if (!overlayRoot.activeSelf)
+            overlayRoot.SetActive(true);
+
+        if (overlayCanvas != null)
+            overlayCanvas.enabled = visible;
+
+        if (overlayRaycaster != null)
+            overlayRaycaster.enabled = visible;
     }
 
     private Canvas ResolveMainHudCanvas()
@@ -116,8 +136,9 @@ public class CupheadSettingsUI : MonoBehaviour
         Canvas bestCanvas = null;
         int bestScore = int.MinValue;
 
-        foreach (Canvas c in allCanvases)
+        for (int i = 0; i < allCanvases.Length; i++)
         {
+            Canvas c = allCanvases[i];
             if (c == null || !c.isRootCanvas) continue;
             if (c.gameObject.name == "CupheadFilmOverlayCanvas") continue;
 
@@ -154,8 +175,10 @@ public class CupheadSettingsUI : MonoBehaviour
     private Transform FindChildCaseInsensitive(Transform parent, string targetName)
     {
         if (parent == null) return null;
-        foreach (Transform child in parent.GetComponentsInChildren<Transform>(true))
+        Transform[] children = parent.GetComponentsInChildren<Transform>(true);
+        for (int i = 0; i < children.Length; i++)
         {
+            Transform child = children[i];
             if (child != parent && string.Equals(child.name, targetName, System.StringComparison.OrdinalIgnoreCase))
                 return child;
         }
@@ -288,7 +311,7 @@ public class CupheadSettingsUI : MonoBehaviour
     {
         if (overlayRoot == null) BuildVintageSettingsUI();
 
-        overlayRoot.SetActive(true);
+        SetOverlayVisible(true);
         overlayRoot.transform.SetAsLastSibling();
         isOpen = true;
         selectedMainIndex = 0;
@@ -302,10 +325,7 @@ public class CupheadSettingsUI : MonoBehaviour
 
     public void CloseSettings(bool savePrefs = true)
     {
-        if (overlayRoot != null)
-        {
-            overlayRoot.SetActive(false);
-        }
+        SetOverlayVisible(false);
 
         isOpen = false;
         if (pauseGameWhenOpen)
@@ -347,7 +367,7 @@ public class CupheadSettingsUI : MonoBehaviour
 
             bool isSelected = (i == selectedMainIndex);
             lbl.color = isSelected ? selectedItemColor : normalItemColor;
-            lbl.transform.localScale = isSelected ? Vector3.one * 1.06f : Vector3.one;
+            lbl.transform.localScale = isSelected ? new Vector3(1.06f, 1.06f, 1f) : Vector3.one;
         }
     }
 
@@ -386,27 +406,20 @@ public class CupheadSettingsUI : MonoBehaviour
             canvasObj.AddComponent<GraphicRaycaster>();
         }
 
-        if (targetCanvas.GetComponent<GraphicRaycaster>() == null)
-        {
-            targetCanvas.gameObject.AddComponent<GraphicRaycaster>();
-        }
-
         if (customVintageFont == null)
         {
             TextMeshProUGUI existingTmp = targetCanvas.GetComponentInChildren<TextMeshProUGUI>(true);
             if (existingTmp != null) customVintageFont = existingTmp.font;
         }
 
-        foreach (Transform t in FindObjectsByType<Transform>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+        Transform oldOverlay = targetCanvas.transform.Find("VintageSettingsOverlay");
+        if (oldOverlay != null)
         {
-            if (t != null && (t.name == "VintageSettingsOverlay" || t.name == "VintagePauseButton"))
-            {
-                if (Application.isPlaying) Destroy(t.gameObject);
-                else DestroyImmediate(t.gameObject);
-            }
+            if (Application.isPlaying) Destroy(oldOverlay.gameObject);
+            else DestroyImmediate(oldOverlay.gameObject);
         }
 
-        // 1. Lớp nền tối toàn màn hình
+        // 1. Tách Sub-Canvas riêng để thao tác trong Settings không làm rebuild Canvas HUD chính
         overlayRoot = new GameObject("VintageSettingsOverlay");
         overlayRoot.transform.SetParent(targetCanvas.transform, false);
         RectTransform overlayRect = overlayRoot.AddComponent<RectTransform>();
@@ -415,10 +428,28 @@ public class CupheadSettingsUI : MonoBehaviour
         overlayRect.offsetMin = Vector2.zero;
         overlayRect.offsetMax = Vector2.zero;
 
+        overlayCanvas = overlayRoot.AddComponent<Canvas>();
+        overlayCanvas.overrideSorting = true;
+        overlayCanvas.sortingOrder = 100;
+        overlayRaycaster = overlayRoot.AddComponent<GraphicRaycaster>();
+
         Image backdropImg = overlayRoot.AddComponent<Image>();
         backdropImg.color = backdropDimColor;
+        backdropImg.raycastTarget = true;
 
-        // 2. Thẻ giấy cổ điển ở chính giữa màn hình
+        // 2. Viền bóng nhẹ phía sau thẻ (thay cho component Shadow tốn gấp đôi đỉnh lưới)
+        GameObject shadowPlate = new GameObject("CardShadowPlate");
+        shadowPlate.transform.SetParent(overlayRoot.transform, false);
+        RectTransform shadowRect = shadowPlate.AddComponent<RectTransform>();
+        shadowRect.anchorMin = new Vector2(0.5f, 0.5f);
+        shadowRect.anchorMax = new Vector2(0.5f, 0.5f);
+        shadowRect.sizeDelta = new Vector2(720f, 430f);
+        shadowRect.anchoredPosition = new Vector2(10f, -12f);
+        Image shadowImg = shadowPlate.AddComponent<Image>();
+        shadowImg.color = new Color(0f, 0f, 0f, 0.65f);
+        shadowImg.raycastTarget = false;
+
+        // 3. Thẻ giấy cổ điển ở chính giữa màn hình
         GameObject cardObj = new GameObject("VintageTitleCard");
         cardObj.transform.SetParent(overlayRoot.transform, false);
         RectTransform cardRect = cardObj.AddComponent<RectTransform>();
@@ -431,12 +462,9 @@ public class CupheadSettingsUI : MonoBehaviour
         paperImg.sprite = GetPaperTextureSprite();
         paperImg.type = Image.Type.Simple;
         paperImg.color = cardPaperColor;
+        paperImg.raycastTarget = false;
 
-        Shadow dropShadow = cardObj.AddComponent<Shadow>();
-        dropShadow.effectColor = new Color(0f, 0f, 0f, 0.72f);
-        dropShadow.effectDistance = new Vector2(10f, -12f);
-
-        // 3. Khung viền đôi bên trong thẻ
+        // 4. Khung viền đôi bên trong thẻ
         GameObject borderObj = new GameObject("InnerCardBorder");
         borderObj.transform.SetParent(cardObj.transform, false);
         RectTransform borderRect = borderObj.AddComponent<RectTransform>();
@@ -451,10 +479,10 @@ public class CupheadSettingsUI : MonoBehaviour
         borderImg.color = cardBorderColor;
         borderImg.raycastTarget = false;
 
-        // 4. Dòng bản quyền chân thẻ
+        // 5. Dòng bản quyền chân thẻ
         BuildCardFooter(cardObj.transform);
 
-        // 5. Các trang nội dung bên trong thẻ
+        // 6. Các trang nội dung bên trong thẻ
         mainPageContainer = CreatePageContainer("MainMenuPage", cardObj.transform);
         audioPageContainer = CreatePageContainer("AudioPage", cardObj.transform);
         visualPageContainer = CreatePageContainer("VisualPage", cardObj.transform);
@@ -538,7 +566,8 @@ public class CupheadSettingsUI : MonoBehaviour
             itemRect.sizeDelta = new Vector2(560f, 52f);
 
             Image hitArea = itemObj.AddComponent<Image>();
-            hitArea.color = new Color(1f, 1f, 1f, 0.01f);
+            hitArea.color = new Color(1f, 1f, 1f, 0.005f);
+            hitArea.raycastTarget = true;
 
             Button btn = itemObj.AddComponent<Button>();
             btn.transition = Selectable.Transition.None;
@@ -560,7 +589,6 @@ public class CupheadSettingsUI : MonoBehaviour
 
             TextMeshProUGUI label = CreateVintageText("Label", itemObj.transform, items[i], 38f, normalItemColor, FontStyles.Bold);
             label.characterSpacing = 3f;
-            label.raycastTarget = false;
             RectTransform lblRect = label.GetComponent<RectTransform>();
             lblRect.anchorMin = Vector2.zero;
             lblRect.anchorMax = Vector2.one;
@@ -644,6 +672,7 @@ public class CupheadSettingsUI : MonoBehaviour
         bgRect.offsetMax = Vector2.zero;
         Image bgImg = bgObj.AddComponent<Image>();
         bgImg.color = new Color(cardBorderColor.r, cardBorderColor.g, cardBorderColor.b, 0.28f);
+        bgImg.raycastTarget = true;
 
         GameObject fillArea = new GameObject("FillArea");
         fillArea.transform.SetParent(sliderObj.transform, false);
@@ -662,6 +691,7 @@ public class CupheadSettingsUI : MonoBehaviour
         fillRect.offsetMax = Vector2.zero;
         Image fillImg = fillObj.AddComponent<Image>();
         fillImg.color = selectedItemColor;
+        fillImg.raycastTarget = false;
         slider.fillRect = fillRect;
 
         GameObject handleArea = new GameObject("HandleSlideArea");
@@ -678,6 +708,7 @@ public class CupheadSettingsUI : MonoBehaviour
         handleRect.sizeDelta = new Vector2(22f, 36f);
         Image handleImg = handleObj.AddComponent<Image>();
         handleImg.color = cardBorderColor;
+        handleImg.raycastTarget = true;
         slider.handleRect = handleRect;
         slider.targetGraphic = handleImg;
 
@@ -719,7 +750,8 @@ public class CupheadSettingsUI : MonoBehaviour
         shadowBtnObj.transform.SetParent(parent, false);
         shadowBtnObj.AddComponent<RectTransform>().sizeDelta = new Vector2(560f, 56f);
         Image bg = shadowBtnObj.AddComponent<Image>();
-        bg.color = new Color(1f, 1f, 1f, 0.01f);
+        bg.color = new Color(1f, 1f, 1f, 0.005f);
+        bg.raycastTarget = true;
 
         shadowToggleLabel = CreateVintageText(
             "Label",
@@ -729,7 +761,6 @@ public class CupheadSettingsUI : MonoBehaviour
             normalItemColor,
             FontStyles.Bold
         );
-        shadowToggleLabel.raycastTarget = false;
         RectTransform lblRect = shadowToggleLabel.GetComponent<RectTransform>();
         lblRect.anchorMin = Vector2.zero;
         lblRect.anchorMax = Vector2.one;
@@ -782,11 +813,11 @@ public class CupheadSettingsUI : MonoBehaviour
         backObj.AddComponent<RectTransform>().sizeDelta = new Vector2(560f, 52f);
 
         Image hit = backObj.AddComponent<Image>();
-        hit.color = new Color(1f, 1f, 1f, 0.01f);
+        hit.color = new Color(1f, 1f, 1f, 0.005f);
+        hit.raycastTarget = true;
 
         TextMeshProUGUI lbl = CreateVintageText("Label", backObj.transform, "BACK", 34f, selectedItemColor, FontStyles.Bold);
         lbl.characterSpacing = 3f;
-        lbl.raycastTarget = false;
         RectTransform lblRect = lbl.GetComponent<RectTransform>();
         lblRect.anchorMin = Vector2.zero;
         lblRect.anchorMax = Vector2.one;
@@ -812,7 +843,23 @@ public class CupheadSettingsUI : MonoBehaviour
         tmp.color = color;
         tmp.alignment = TextAlignmentOptions.Center;
         tmp.textWrappingMode = TextWrappingModes.NoWrap;
+        tmp.raycastTarget = false;
         return tmp;
+    }
+
+    private void EnsureVcasCached()
+    {
+        if (hasCachedVcas) return;
+        hasCachedVcas = true;
+
+        if (!string.IsNullOrEmpty(bgmVcaPath))
+        {
+            try { cachedBgmVca = RuntimeManager.GetVCA(bgmVcaPath); } catch { }
+        }
+        if (!string.IsNullOrEmpty(sfxVcaPath))
+        {
+            try { cachedSfxVca = RuntimeManager.GetVCA(sfxVcaPath); } catch { }
+        }
     }
 
     private void ApplyAudioSettings()
@@ -838,55 +885,20 @@ public class CupheadSettingsUI : MonoBehaviour
             gfm.bossSfxVolume = baseBossSfx * sfxVolume;
             gfm.uiEndVolume = baseUiEndSfx * sfxVolume;
 
-            gfm.SendMessage("SetUserBgmVolume", bgmVolume, SendMessageOptions.DontRequireReceiver);
-            gfm.SendMessage("SetUserSfxVolume", sfxVolume, SendMessageOptions.DontRequireReceiver);
-
-            // Cập nhật trực tiếp FMOD EventInstance nhạc nền đang phát trên GameFlowManager
-            FieldInfo[] fields = gfm.GetType().GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
-            for (int i = 0; i < fields.Length; i++)
-            {
-                if (fields[i].FieldType == typeof(EventInstance))
-                {
-                    EventInstance inst = (EventInstance)fields[i].GetValue(gfm);
-                    if (inst.isValid())
-                    {
-                        inst.getPlaybackState(out PLAYBACK_STATE state);
-                        if (state == PLAYBACK_STATE.PLAYING || state == PLAYBACK_STATE.STARTING)
-                        {
-                            inst.setVolume(gfm.commonBgmVolume * gfm.masterVolume);
-                        }
-                    }
-                }
-            }
+            gfm.ApplyCurrentBgmVolume();
         }
 
-        if (!string.IsNullOrEmpty(bgmVcaPath))
-        {
-            try
-            {
-                VCA vca = RuntimeManager.GetVCA(bgmVcaPath);
-                if (vca.isValid()) vca.setVolume(bgmVolume);
-            }
-            catch { }
-        }
-
-        if (!string.IsNullOrEmpty(sfxVcaPath))
-        {
-            try
-            {
-                VCA vca = RuntimeManager.GetVCA(sfxVcaPath);
-                if (vca.isValid()) vca.setVolume(sfxVolume);
-            }
-            catch { }
-        }
+        EnsureVcasCached();
+        if (cachedBgmVca.isValid()) cachedBgmVca.setVolume(bgmVolume);
+        if (cachedSfxVca.isValid()) cachedSfxVca.setVolume(sfxVolume);
     }
 
     private void ApplyShadowSetting()
     {
         CharacterShadow[] allShadows = FindObjectsByType<CharacterShadow>(FindObjectsInactive.Include, FindObjectsSortMode.None);
-        foreach (CharacterShadow shadow in allShadows)
+        for (int i = 0; i < allShadows.Length; i++)
         {
-            if (shadow != null) shadow.enabled = shadowsEnabled;
+            if (allShadows[i] != null) allShadows[i].enabled = shadowsEnabled;
         }
     }
 
@@ -894,26 +906,30 @@ public class CupheadSettingsUI : MonoBehaviour
     {
         if (paperCardSprite != null) return paperCardSprite;
 
-        int w = 128;
-        int h = 128;
+        int w = 64;
+        int h = 64;
         Texture2D tex = new Texture2D(w, h, TextureFormat.RGBA32, false);
+        Color32[] pixels = new Color32[w * h];
+
         Random.State oldState = Random.state;
         Random.InitState(1930);
 
         for (int y = 0; y < h; y++)
         {
+            float edgeY = Mathf.Abs((y / (float)(h - 1)) * 2f - 1f);
             for (int x = 0; x < w; x++)
             {
                 float grain = Random.Range(0.95f, 1.0f);
                 float edgeX = Mathf.Abs((x / (float)(w - 1)) * 2f - 1f);
-                float edgeY = Mathf.Abs((y / (float)(h - 1)) * 2f - 1f);
                 float vignette = 1f - 0.06f * Mathf.Pow(Mathf.Max(edgeX, edgeY), 3f);
-                float shade = grain * vignette;
-                tex.SetPixel(x, y, new Color(shade, shade, shade, 1f));
+                byte shade = (byte)Mathf.RoundToInt(Mathf.Clamp01(grain * vignette) * 255f);
+                pixels[y * w + x] = new Color32(shade, shade, shade, 255);
             }
         }
         Random.state = oldState;
-        tex.Apply();
+
+        tex.SetPixels32(pixels);
+        tex.Apply(false, true);
 
         paperCardSprite = Sprite.Create(tex, new Rect(0, 0, w, h), new Vector2(0.5f, 0.5f), 100f);
         return paperCardSprite;
@@ -923,20 +939,25 @@ public class CupheadSettingsUI : MonoBehaviour
     {
         if (borderFrameSprite != null) return borderFrameSprite;
 
-        int size = 64;
+        int size = 32;
         int borderThickness = 4;
         Texture2D tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+        Color32[] pixels = new Color32[size * size];
+        Color32 white = new Color32(255, 255, 255, 255);
+        Color32 clear = new Color32(0, 0, 0, 0);
 
         for (int y = 0; y < size; y++)
         {
+            bool yBorder = y < borderThickness || y >= size - borderThickness;
             for (int x = 0; x < size; x++)
             {
-                bool isBorder = x < borderThickness || x >= size - borderThickness ||
-                                y < borderThickness || y >= size - borderThickness;
-                tex.SetPixel(x, y, isBorder ? Color.white : new Color(1f, 1f, 1f, 0f));
+                bool isBorder = yBorder || x < borderThickness || x >= size - borderThickness;
+                pixels[y * size + x] = isBorder ? white : clear;
             }
         }
-        tex.Apply();
+
+        tex.SetPixels32(pixels);
+        tex.Apply(false, true);
 
         borderFrameSprite = Sprite.Create(
             tex,
