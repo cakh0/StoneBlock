@@ -8,7 +8,7 @@ public class Spawner : MonoBehaviour
 {
     public static Spawner Instance { get; private set; }
 
-    [Header("Danh sách Prefab Boss (Kéo các Prefab Boss vào đây)")]
+    [Header("Danh sách Prefab Boss (Dùng làm dự phòng nếu chưa bật EndlessStageBossPool)")]
     public List<BossController> bossPrefabs = new List<BossController>();
     public bool randomBossSelection = true;
     public bool avoidSameBossTwice = true;
@@ -117,6 +117,15 @@ public class Spawner : MonoBehaviour
         AlignSpawnPointsToScreenAndHitZone();
         ResolveScoreManagerComboGetter();
         PrepareCleanEnemyTemplates();
+
+        if (LevelSessionState.IsStageMode && LevelSessionState.CurrentStageData != null)
+        {
+            Sprite stageNormalBg = LevelSessionState.CurrentStageData.GetEffectiveBackground(false);
+            if (stageNormalBg != null)
+            {
+                LevelSessionState.ApplyStageBackground(stageNormalBg);
+            }
+        }
 
         activeEnemies.Clear();
         currentWaveIndex = 0;
@@ -299,7 +308,6 @@ public class Spawner : MonoBehaviour
         {
             PruneInactiveEnemies();
 
-            // Chặn spawn nếu trên màn hình đã đủ số lượng quái tối đa
             if (activeEnemies.Count >= maxActiveEnemiesOnScreen)
             {
                 spawnTimer = 0.15f;
@@ -415,9 +423,37 @@ public class Spawner : MonoBehaviour
 
     private void SpawnRandomBoss()
     {
+        Vector3 spawnPos = GetBossSpawnPosition();
+
+        // Ưu tiên tự động import & random Boss + Background từ các Stage trong Endless Mode
+        if (!LevelSessionState.IsStageMode && EndlessStageBossPool.Instance != null)
+        {
+            GameObject fallbackObj = (bossPrefabs != null && bossPrefabs.Count > 0 && bossPrefabs[0] != null)
+                ? bossPrefabs[0].gameObject
+                : null;
+
+            BossController pooledBoss = EndlessStageBossPool.Instance.SpawnRandomEndlessBoss(
+                currentWaveIndex,
+                spawnPos,
+                this,
+                fallbackObj
+            );
+
+            if (pooledBoss != null)
+            {
+                isBossWaveActive = true;
+                if (levelText != null)
+                {
+                    levelText.text = $"WAVE {currentWaveIndex + 1} - BOSS #{currentWaveIndex + 1}!";
+                }
+                return;
+            }
+        }
+
+        // Dự phòng dùng danh sách Prefab kéo tay nếu chưa gắn EndlessStageBossPool
         if (bossPrefabs == null || bossPrefabs.Count == 0)
         {
-            Debug.LogWarning("Chưa kéo Prefab Boss nào vào danh sách Boss Prefabs trên GameManager!");
+            Debug.LogWarning("Chưa gán Base Boss Prefab vào EndlessStageBossPool hoặc Boss Prefabs trên GameManager!");
             return;
         }
 
@@ -449,7 +485,6 @@ public class Spawner : MonoBehaviour
 
         if (selectedPrefab != null)
         {
-            Vector3 spawnPos = GetBossSpawnPosition();
             BossController activeBoss = Instantiate(selectedPrefab, spawnPos, Quaternion.identity);
             activeBoss.spawner = this;
             activeBoss.StartBossFight(currentWaveIndex);

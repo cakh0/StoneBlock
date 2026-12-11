@@ -1,4 +1,5 @@
 using UnityEngine;
+using UnityEngine.UI;
 using TMPro;
 
 public class ScoreManager : MonoBehaviour
@@ -9,8 +10,15 @@ public class ScoreManager : MonoBehaviour
     public TextMeshProUGUI scoreText;
     public TextMeshProUGUI comboText;
 
+    [Header("Cấu hình thanh máu Boss")]
+    [Tooltip("Chiều rộng gọn của thanh máu Boss (px)")]
+    public float compactBossBarWidth = 440f;
+
     private int currentScore = 0;
     private int currentCombo = 0;
+    private bool manualBossActive = false;
+    private bool cachedBossActive = false;
+    private float nextBossCheckTime = 0f;
 
     public int CurrentScore => currentScore;
 
@@ -23,6 +31,32 @@ public class ScoreManager : MonoBehaviour
     {
         currentScore = 0;
         currentCombo = 0;
+        UpdateUI();
+    }
+
+    void Update()
+    {
+        if (Time.unscaledTime >= nextBossCheckTime)
+        {
+            nextBossCheckTime = Time.unscaledTime + 0.15f;
+            bool nowBoss = CheckBossEncounterActive();
+            if (nowBoss != cachedBossActive)
+            {
+                cachedBossActive = nowBoss;
+                UpdateUI();
+            }
+        }
+    }
+
+    void LateUpdate()
+    {
+        CompactBossHealthSlider();
+    }
+
+    public void SetBossEncounterActive(bool active)
+    {
+        manualBossActive = active;
+        cachedBossActive = active || CheckBossEncounterActive();
         UpdateUI();
     }
 
@@ -40,6 +74,20 @@ public class ScoreManager : MonoBehaviour
         UpdateUI();
     }
 
+    private bool CheckBossEncounterActive()
+    {
+        if (manualBossActive) return true;
+
+        if (GameFlowManager.Instance != null && GameFlowManager.Instance.IsPlayingBossTheme)
+            return true;
+
+        BossController activeBoss = FindFirstObjectByType<BossController>(FindObjectsInactive.Exclude);
+        if (activeBoss != null && activeBoss.gameObject.activeInHierarchy)
+            return true;
+
+        return false;
+    }
+
     private void UpdateUI()
     {
         if (scoreText != null)
@@ -49,8 +97,83 @@ public class ScoreManager : MonoBehaviour
 
         if (comboText != null)
         {
-            comboText.gameObject.SetActive(currentCombo > 1);
+            bool hideForBoss = manualBossActive || cachedBossActive || CheckBossEncounterActive();
+            comboText.gameObject.SetActive(!hideForBoss && currentCombo > 1);
             comboText.text = $"{currentCombo} COMBO!";
         }
+    }
+
+    private void CompactBossHealthSlider()
+    {
+        Slider[] sliders = FindObjectsByType<Slider>(FindObjectsInactive.Exclude, FindObjectsSortMode.None);
+        for (int i = 0; i < sliders.Length; i++)
+        {
+            Slider s = sliders[i];
+            if (s == null || !s.gameObject.activeInHierarchy) continue;
+            if (IsInsideSettingsOverlay(s.transform)) continue;
+
+            RectTransform sliderRect = s.GetComponent<RectTransform>();
+            if (sliderRect == null) continue;
+
+            RectTransform parentRect = sliderRect.parent as RectTransform;
+            bool hasDedicatedContainer = parentRect != null &&
+                                         parentRect.GetComponent<Canvas>() == null &&
+                                         parentRect.rect.height > 10f &&
+                                         parentRect.rect.height < 260f &&
+                                         parentRect.rect.width < 1200f;
+
+            if (hasDedicatedContainer)
+            {
+                if (parentRect.rect.width > compactBossBarWidth + 20f || !Mathf.Approximately(parentRect.sizeDelta.x, compactBossBarWidth))
+                {
+                    parentRect.anchorMin = new Vector2(0.5f, parentRect.anchorMin.y);
+                    parentRect.anchorMax = new Vector2(0.5f, parentRect.anchorMax.y);
+                    parentRect.pivot = new Vector2(0.5f, parentRect.pivot.y);
+                    parentRect.anchoredPosition = new Vector2(0f, parentRect.anchoredPosition.y);
+                    parentRect.sizeDelta = new Vector2(compactBossBarWidth, parentRect.sizeDelta.y);
+                }
+            }
+            else if (sliderRect.rect.width > compactBossBarWidth + 20f || !Mathf.Approximately(sliderRect.sizeDelta.x, compactBossBarWidth))
+            {
+                sliderRect.anchorMin = new Vector2(0.5f, sliderRect.anchorMin.y);
+                sliderRect.anchorMax = new Vector2(0.5f, sliderRect.anchorMax.y);
+                sliderRect.pivot = new Vector2(0.5f, sliderRect.pivot.y);
+                sliderRect.anchoredPosition = new Vector2(0f, sliderRect.anchoredPosition.y);
+                sliderRect.sizeDelta = new Vector2(compactBossBarWidth, sliderRect.sizeDelta.y);
+
+                // Thu gọn luôn 2 nhãn tên Boss & Stage/BPM nằm ngay phía trên thanh máu nếu cùng cấp
+                if (parentRect != null)
+                {
+                    float halfBar = compactBossBarWidth * 0.5f;
+                    TextMeshProUGUI[] siblingTmps = parentRect.GetComponentsInChildren<TextMeshProUGUI>(false);
+                    for (int t = 0; t < siblingTmps.Length; t++)
+                    {
+                        TextMeshProUGUI tmp = siblingTmps[t];
+                        if (tmp == null || tmp == scoreText || tmp == comboText) continue;
+                        if (tmp.transform.IsChildOf(sliderRect)) continue;
+
+                        RectTransform trt = tmp.rectTransform;
+                        if (Mathf.Abs(trt.anchoredPosition.y - sliderRect.anchoredPosition.y) <= 90f &&
+                            Mathf.Abs(trt.anchoredPosition.x) > halfBar)
+                        {
+                            float sign = Mathf.Sign(trt.anchoredPosition.x);
+                            trt.anchoredPosition = new Vector2(sign * (halfBar - trt.rect.width * 0.5f), trt.anchoredPosition.y);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private bool IsInsideSettingsOverlay(Transform t)
+    {
+        Transform cur = t;
+        while (cur != null)
+        {
+            if (cur.name == "VintageSettingsOverlay" || cur.GetComponent<CupheadSettingsUI>() != null)
+                return true;
+            cur = cur.parent;
+        }
+        return false;
     }
 }

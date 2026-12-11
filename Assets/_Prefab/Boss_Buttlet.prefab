@@ -14,6 +14,7 @@ GameObject:
   - component: {fileID: 3399402779872546025}
   - component: {fileID: 5671027644616032716}
   - component: {fileID: 5012260854800696812}
+  - component: {fileID: 4661706356604706444}
   m_Layer: 0
   m_Name: Boss_Buttlet
   m_TagString: Enemy
@@ -183,7 +184,8 @@ MonoBehaviour:
   moveSpeed: 6.5
   maxAbsoluteSpeed: 16
   damageToPlayer: 1
-  passPlayerX: -6.2
+  spriteHitboxScaleX: 0.75
+  spriteHitboxScaleY: 0.75
   destroyX: -11.5
 --- !u!114 &5012260854800696812
 MonoBehaviour:
@@ -199,3 +201,20 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::FloatingEffect
   floatSpeed: 3
   floatAmplitude: 0.2
+--- !u!114 &4661706356604706444
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 9193825446185423160}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 5d0e774b82c885e488eac4299fd852e2, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::BossProjectile
+  reflectSpeedMultiplier: 1.45
+  minReflectSpeed: 14
+  parryWindowRadius: 1.75
+  bossImpactRadius: 0.85
+  enableParryEffect: 0

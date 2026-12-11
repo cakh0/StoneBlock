@@ -1,7 +1,9 @@
+using System.Collections;
+using System.Reflection;
 using System.Text.RegularExpressions;
 using UnityEngine;
 using UnityEngine.UI;
-using UnityEngine.SceneManagement;
+using UnityEngine.EventSystems;
 using UnityEngine.Serialization;
 using TMPro;
 using FMODUnity;
@@ -21,6 +23,8 @@ public class GameFlowManager : MonoBehaviour
     [Tooltip("1 bản nhạc nền chung phát trước khi Boss xuất hiện và sau khi hết theme của Boss")]
     public EventReference commonBgmEvent;
     public EventReference gameOverEvent;
+    [Tooltip("SFX/Nhạc chiến thắng khi hạ Boss")]
+    public EventReference stageWinEvent;
 
     [Header("Điều chỉnh âm lượng riêng trên GameManager")]
     [Range(0f, 1f)] public float masterVolume = 1.0f;
@@ -31,17 +35,27 @@ public class GameFlowManager : MonoBehaviour
     [Range(0f, 1f)] public float bossSfxVolume = 0.85f;
     [Range(0f, 1f)] public float uiEndVolume = 0.8f;
 
-    [Header("UI Bảng Game Over")]
+    [Header("UI Bảng Game Over / Result")]
     public GameObject gameOverPanel;
+    public TextMeshProUGUI resultTitleText;
     public TextMeshProUGUI finalScoreText;
     public TextMeshProUGUI highScoreText;
     public GameObject newBestBadge;
     public Button restartButton;
+    public Button homeButton;
+
+    [Header("Hiệu ứng & Điều hướng")]
+    public TMP_FontAsset knockoutFont;
+    public float knockoutBannerDuration = 1.9f;
+    public string mainSceneName = "MainScene";
 
     public bool isPlaying => !isRunEnded;
     public bool isGameStarted => !isRunEnded;
     public bool isGameEnded => isRunEnded;
     public bool isPaused => Time.timeScale == 0f;
+    public bool IsVictory { get; private set; } = false;
+    public bool isVictory => IsVictory;
+    public bool IsPlayingBossTheme => isPlayingBossTheme;
 
     private const string HIGH_SCORE_KEY = "Endless_HighScore";
     private bool isRunEnded = false;
@@ -50,6 +64,7 @@ public class GameFlowManager : MonoBehaviour
     private FMOD.GUID currentBgmGuid;
     private bool isPlayingBossTheme = false;
     private float bgmDuckMultiplier = 1f;
+    private string defaultResultTitle = "GAME OVER";
 
     public float EffectiveBgmVolume => Mathf.Clamp01(
         masterVolume * (isPlayingBossTheme ? bossBgmVolume : commonBgmVolume) * bgmDuckMultiplier
@@ -62,6 +77,8 @@ public class GameFlowManager : MonoBehaviour
     void Awake()
     {
         Instance = this;
+        isRunEnded = false;
+        IsVictory = false;
         Time.timeScale = 1f;
         PreloadFmodSampleData();
     }
@@ -78,12 +95,18 @@ public class GameFlowManager : MonoBehaviour
     void Start()
     {
         isRunEnded = false;
+        IsVictory = false;
         bgmDuckMultiplier = 1f;
 
         StopAndReleaseEndAudio(true);
 
         if (spawner == null) spawner = GetComponent<Spawner>();
         AutoBindPanels();
+
+        if (CupheadYouDiedEffect.Instance != null)
+        {
+            CupheadYouDiedEffect.Instance.interceptGameOverPanel = true;
+        }
 
         if (gameOverPanel != null) gameOverPanel.SetActive(false);
         if (newBestBadge != null) newBestBadge.SetActive(false);
@@ -100,9 +123,12 @@ public class GameFlowManager : MonoBehaviour
     {
         if (isRunEnded)
         {
-            if (Input.GetKeyDown(KeyCode.R) || Input.GetKeyDown(KeyCode.Return))
+            if (gameOverPanel != null && gameOverPanel.activeInHierarchy)
             {
-                RestartGame();
+                if (Input.GetKeyDown(KeyCode.R) || Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter))
+                {
+                    RestartGame();
+                }
             }
             return;
         }
@@ -120,28 +146,100 @@ public class GameFlowManager : MonoBehaviour
     private void AutoBindPanels()
     {
         Canvas canvas = FindFirstObjectByType<Canvas>();
-        if (canvas != null)
+        if (canvas != null && gameOverPanel == null)
         {
-            if (gameOverPanel == null)
-                gameOverPanel = canvas.transform.Find("GameOverPanel")?.gameObject;
+            gameOverPanel = canvas.transform.Find("GameOverPanel")?.gameObject;
         }
 
-        if (gameOverPanel != null)
-        {
-            if (finalScoreText == null)
-                finalScoreText = gameOverPanel.transform.Find("FinalScoreText")?.GetComponent<TextMeshProUGUI>();
-            if (highScoreText == null)
-                highScoreText = gameOverPanel.transform.Find("HighScoreText")?.GetComponent<TextMeshProUGUI>();
-            if (newBestBadge == null)
-                newBestBadge = gameOverPanel.transform.Find("NewBestBadge")?.gameObject;
-            if (restartButton == null)
-                restartButton = gameOverPanel.GetComponentInChildren<Button>(true);
+        if (gameOverPanel == null) return;
 
-            if (restartButton != null)
+        if (finalScoreText == null)
+            finalScoreText = gameOverPanel.transform.Find("FinalScoreText")?.GetComponent<TextMeshProUGUI>();
+        if (highScoreText == null)
+            highScoreText = gameOverPanel.transform.Find("HighScoreText")?.GetComponent<TextMeshProUGUI>();
+        if (newBestBadge == null)
+            newBestBadge = gameOverPanel.transform.Find("NewBestBadge")?.gameObject;
+
+        if (resultTitleText == null)
+        {
+            TextMeshProUGUI[] tmps = gameOverPanel.GetComponentsInChildren<TextMeshProUGUI>(true);
+            for (int i = 0; i < tmps.Length; i++)
             {
-                restartButton.onClick.RemoveListener(RestartGame);
-                restartButton.onClick.AddListener(RestartGame);
+                TextMeshProUGUI t = tmps[i];
+                if (t == null || t == finalScoreText || t == highScoreText) continue;
+                if (t.GetComponentInParent<Button>() != null) continue;
+                if (newBestBadge != null && t.transform.IsChildOf(newBestBadge.transform)) continue;
+
+                resultTitleText = t;
+                if (!string.IsNullOrWhiteSpace(t.text) && t.text != "New Text")
+                {
+                    defaultResultTitle = t.text;
+                }
+                break;
             }
+        }
+
+        Button[] buttons = gameOverPanel.GetComponentsInChildren<Button>(true);
+        if (restartButton == null && buttons.Length > 0)
+        {
+            restartButton = buttons[0];
+        }
+        if (homeButton == null && buttons.Length > 1)
+        {
+            for (int i = 0; i < buttons.Length; i++)
+            {
+                if (buttons[i] != null && buttons[i] != restartButton)
+                {
+                    homeButton = buttons[i];
+                    break;
+                }
+            }
+        }
+
+        if (restartButton != null)
+        {
+            restartButton.onClick.RemoveListener(RestartGame);
+            restartButton.onClick.AddListener(RestartGame);
+        }
+
+        if (homeButton != null)
+        {
+            homeButton.onClick.RemoveListener(ReturnToHomeScene);
+            homeButton.onClick.AddListener(ReturnToHomeScene);
+        }
+    }
+
+    private void ActivatePanelChildren(bool isNewBest)
+    {
+        if (gameOverPanel == null) return;
+
+        if (FindFirstObjectByType<EventSystem>(FindObjectsInactive.Exclude) == null)
+        {
+            GameObject esObj = new GameObject("EventSystem");
+            esObj.AddComponent<EventSystem>();
+            esObj.AddComponent<StandaloneInputModule>();
+        }
+
+        for (int i = 0; i < gameOverPanel.transform.childCount; i++)
+        {
+            GameObject child = gameOverPanel.transform.GetChild(i).gameObject;
+            if (newBestBadge != null && child == newBestBadge)
+            {
+                child.SetActive(isNewBest);
+            }
+            else
+            {
+                child.SetActive(true);
+            }
+        }
+
+        CanvasGroup[] groups = gameOverPanel.GetComponentsInChildren<CanvasGroup>(true);
+        for (int i = 0; i < groups.Length; i++)
+        {
+            if (groups[i] == null) continue;
+            groups[i].alpha = 1f;
+            groups[i].interactable = true;
+            groups[i].blocksRaycasts = true;
         }
     }
 
@@ -184,6 +282,7 @@ public class GameFlowManager : MonoBehaviour
     {
         isPlayingBossTheme = false;
         bgmDuckMultiplier = 1f;
+        if (ScoreManager.Instance != null) ScoreManager.Instance.SetBossEncounterActive(false);
         SwitchBGM(commonBgmEvent, false);
     }
 
@@ -191,6 +290,7 @@ public class GameFlowManager : MonoBehaviour
     {
         if (bossThemeEvent.IsNull) return;
         bgmDuckMultiplier = 1f;
+        if (ScoreManager.Instance != null) ScoreManager.Instance.SetBossEncounterActive(true);
         SwitchBGM(bossThemeEvent, true);
     }
 
@@ -274,22 +374,118 @@ public class GameFlowManager : MonoBehaviour
         }
     }
 
-    // Giữ hàm rỗng để tránh lỗi biên dịch nếu script khác còn gọi tới
-    public void TriggerWin() { }
+    private void ClearRemainingHazardsOnWin()
+    {
+        BossProjectile[] projectiles = FindObjectsByType<BossProjectile>(FindObjectsSortMode.None);
+        for (int i = 0; i < projectiles.Length; i++)
+        {
+            if (projectiles[i] != null) Destroy(projectiles[i].gameObject);
+        }
 
-    public void TriggerGameOver()
+        EnemyMovement[] enemies = FindObjectsByType<EnemyMovement>(FindObjectsSortMode.None);
+        for (int i = 0; i < enemies.Length; i++)
+        {
+            if (enemies[i] != null) Destroy(enemies[i].gameObject);
+        }
+    }
+
+    private IEnumerator ShowWinPanelAfterKnockout(bool isNewBest)
+    {
+        // Đảm bảo CupheadKnockoutEffect đã chạy xong hoàn toàn trước khi mở bảng kết quả
+        Canvas hostCanvas = gameOverPanel != null ? gameOverPanel.GetComponentInParent<Canvas>() : FindFirstObjectByType<Canvas>();
+        if (hostCanvas != null)
+        {
+            Transform knockoutOverlay = hostCanvas.transform.Find("CupheadKnockoutOverlay");
+            float safetyTimer = 0f;
+            while (knockoutOverlay != null && knockoutOverlay.gameObject.activeInHierarchy && safetyTimer < 4f)
+            {
+                safetyTimer += Time.unscaledDeltaTime;
+                yield return null;
+            }
+        }
+
+        if (gameOverPanel != null)
+        {
+            gameOverPanel.SetActive(true);
+            gameOverPanel.transform.SetAsLastSibling();
+            ActivatePanelChildren(isNewBest);
+        }
+    }
+
+    // =========================================================================
+    // TRIGGER WIN (Dùng 1 lần A KNOCKOUT! từ CupheadKnockoutEffect -> STAGE CLEAR!)
+    // =========================================================================
+    public void TriggerWin()
     {
         if (isRunEnded) return;
         isRunEnded = true;
+        IsVictory = true;
+
+        if (CupheadYouDiedEffect.Instance != null)
+        {
+            CupheadYouDiedEffect.Instance.interceptGameOverPanel = false;
+            CupheadYouDiedEffect.Instance.StopAllCoroutines();
+        }
+
+        ClearRemainingHazardsOnWin();
+        AutoBindPanels();
+
+        if (spawner != null) spawner.StopSpawning();
+        StopAndReleaseBGM(true);
+
+        if (!stageWinEvent.IsNull)
+        {
+            PlayEndAudio(stageWinEvent);
+        }
+
+        EvaluateHighScore(out int currentScore, out int savedHighScore, out bool isNewBest);
+
+        if (resultTitleText != null)
+        {
+            resultTitleText.gameObject.SetActive(true);
+            resultTitleText.text = "STAGE CLEAR!";
+        }
+
+        if (finalScoreText != null) finalScoreText.text = $"SCORE: {currentScore}";
+        if (highScoreText != null) highScoreText.text = $"HIGH SCORE: {savedHighScore}";
+
+        Time.timeScale = 0f;
+
+        if (gameOverPanel != null) gameOverPanel.SetActive(false);
+        StartCoroutine(ShowWinPanelAfterKnockout(isNewBest));
+    }
+
+    // =========================================================================
+    // TRIGGER GAME OVER
+    // =========================================================================
+    public void TriggerGameOver()
+    {
+        if (isRunEnded || IsVictory) return;
+        isRunEnded = true;
+        IsVictory = false;
+
+        if (CupheadYouDiedEffect.Instance != null)
+        {
+            CupheadYouDiedEffect.Instance.interceptGameOverPanel = true;
+        }
 
         AutoBindPanels();
 
         if (spawner != null) spawner.StopSpawning();
         StopAndReleaseBGM(true);
 
-        PlayEndAudio(gameOverEvent);
+        if (!gameOverEvent.IsNull)
+        {
+            PlayEndAudio(gameOverEvent);
+        }
 
         EvaluateHighScore(out int currentScore, out int savedHighScore, out bool isNewBest);
+
+        if (resultTitleText != null)
+        {
+            resultTitleText.gameObject.SetActive(true);
+            resultTitleText.text = defaultResultTitle;
+        }
 
         if (finalScoreText != null) finalScoreText.text = $"SCORE: {currentScore}";
         if (highScoreText != null) highScoreText.text = $"HIGH SCORE: {savedHighScore}";
@@ -298,11 +494,7 @@ public class GameFlowManager : MonoBehaviour
         {
             gameOverPanel.SetActive(true);
             gameOverPanel.transform.SetAsLastSibling();
-        }
-
-        if (newBestBadge != null)
-        {
-            newBestBadge.SetActive(isNewBest);
+            ActivatePanelChildren(isNewBest);
         }
 
         Time.timeScale = 0f;
@@ -329,7 +521,23 @@ public class GameFlowManager : MonoBehaviour
         StopAndReleaseBGM(true);
 
         Time.timeScale = 1f;
-        SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
+        Time.fixedDeltaTime = 0.02f;
+        AudioListener.pause = false;
+
+        CupheadLoadingTransition.RestartCurrentScene();
+    }
+
+    public void ReturnToHomeScene()
+    {
+        StopAndReleaseEndAudio(true);
+        StopAndReleaseBGM(true);
+
+        Time.timeScale = 1f;
+        Time.fixedDeltaTime = 0.02f;
+        AudioListener.pause = false;
+
+        string targetMain = !string.IsNullOrEmpty(mainSceneName) ? mainSceneName : "MainScene";
+        CupheadLoadingTransition.LoadScene(targetMain, "", false);
     }
 
     void OnDestroy()
@@ -345,15 +553,15 @@ public class GameFlowManager : MonoBehaviour
     public void SetUserBgmVolume(float volume)
     {
         userBgmVolume = Mathf.Clamp01(volume);
-        foreach (var field in GetType().GetFields(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic))
+        foreach (var field in GetType().GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
         {
-            if (field.FieldType == typeof(FMOD.Studio.EventInstance))
+            if (field.FieldType == typeof(EventInstance))
             {
-                FMOD.Studio.EventInstance inst = (FMOD.Studio.EventInstance)field.GetValue(this);
+                EventInstance inst = (EventInstance)field.GetValue(this);
                 if (inst.isValid())
                 {
-                    inst.getPlaybackState(out FMOD.Studio.PLAYBACK_STATE state);
-                    if (state == FMOD.Studio.PLAYBACK_STATE.PLAYING || state == FMOD.Studio.PLAYBACK_STATE.STARTING)
+                    inst.getPlaybackState(out PLAYBACK_STATE state);
+                    if (state == PLAYBACK_STATE.PLAYING || state == PLAYBACK_STATE.STARTING)
                     {
                         inst.setVolume(commonBgmVolume * masterVolume * userBgmVolume);
                     }

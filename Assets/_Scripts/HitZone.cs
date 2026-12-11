@@ -80,7 +80,6 @@ public class HitZone : MonoBehaviour
         if (GameFlowManager.Instance != null && !GameFlowManager.Instance.isPlaying)
             return;
 
-        // Nhận cả phím (F/J) lẫn chạm nửa màn hình trái (Air) / phải (Ground)
         if (Input.GetKeyDown(hitKey) || MobileTouchInput.GetLaneDown(isAirLane))
         {
             CheckHit();
@@ -94,7 +93,6 @@ public class HitZone : MonoBehaviour
             ResolvePlayerAction();
         }
 
-        // Gọi trực tiếp hàm đổi sprite & di chuyển vào HitZone trên PlayerAction
         if (resolvedPlayerAction != null)
         {
             if (isAirLane)
@@ -144,6 +142,11 @@ public class HitZone : MonoBehaviour
                 scoreManager.AddScore(points);
             }
 
+            if (PlayerHealth.Instance != null)
+            {
+                PlayerHealth.Instance.NotifySuccessfulHit();
+            }
+
             Destroy(closestEnemy.gameObject);
 
             if (Spawner.Instance != null)
@@ -153,7 +156,6 @@ public class HitZone : MonoBehaviour
         }
         else
         {
-            // Hiệu ứng phản hồi khi chạm/bấm tại HitZone dù chưa trúng quái
             Color tapColor = isAirLane ? new Color(0.35f, 0.9f, 1f, 1f) : new Color(1f, 0.85f, 0.35f, 1f);
             TriggerZoneVisualPulse(tapColor, 1.18f);
         }
@@ -197,7 +199,6 @@ public class HitZone : MonoBehaviour
 
     public static void SpawnFloatingJudgement(Vector3 worldPos, string label, Color color)
     {
-        // Đã tắt toàn bộ chữ nổi PERFECT!, GREAT!, MISS!, PARRY!, BOSS DEFEATED!
         return;
     }
 }

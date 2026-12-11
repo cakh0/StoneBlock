@@ -2,7 +2,7 @@
 <objects serializationModel="Studio.02.03.00">
 	<object class="Event" id="{f5e28852-023e-42fb-a5b8-d5ac5687d069}">
 		<property name="name">
-			<value>SFX_Win_Loss</value>
+			<value>BGM_Win</value>
 		</property>
 		<property name="outputFormat">
 			<value>1</value>

@@ -110,13 +110,24 @@ MonoBehaviour:
   mouthOffset: {x: -0.9, y: 0.35}
   shockwaveCount: 4
   shockwaveColor: {r: 0.25943398, g: 0.88867664, b: 1, a: 0.95}
+  resultPanelDelay: 0.6
+  stageClearTitle: KNOCKOUT! STAGE CLEAR
   useCupheadStyleIntroUI: 1
   warningMainText: WARNING!
   warningSubText: A KAIJU BRAWL IS BREWING!
   customVintageFont: {fileID: 0}
   flyable: 0
+  moveStyle: 1
+  moveSpeedMultiplier: 1
+  horizontalSwayRange: 1.15
+  horizontalSwaySpeed: 2.1
+  telegraphPullbackDistance: 0.85
+  lungeForwardDistance: 1.1
   airHoverAmplitude: 0.18
   airHoverFrequency: 3.2
+  enableRubberHoseSquash: 1
+  enablePhase2Enrage: 1
+  phase2EnrageTint: {r: 1, g: 0.45, b: 0.35, a: 1}
   alignWithHitZoneLanes: 1
   bossGroundYOffset: 0
   useParryKillCount: 1
@@ -139,9 +150,13 @@ MonoBehaviour:
   parryChance: 0.088
   doubleLaneAttackChance: 0.02
   dualParryChance: 1
+  doubleLaneAlwaysDualParry: 0
   bossBulletPrefab: {fileID: 9193825446185423160, guid: 73c053bb3f44d484f9d0f7e10524a8db, type: 3}
   normalBulletSprite: {fileID: -2137417450739616282, guid: 35264028a39d1f146a27e260ec82f0b1, type: 3}
   parryBulletSprite: {fileID: -4265453865949596824, guid: 35264028a39d1f146a27e260ec82f0b1, type: 3}
+  bulletScaleMultiplier: 1
+  normalizeBulletWorldSize: 1
+  targetBulletWorldSize: 1.15
   bossBgmEvent:
     Guid:
       Data1: 1344190492
@@ -186,11 +201,11 @@ MonoBehaviour:
     Path: 
   bossDefeatEvent:
     Guid:
-      Data1: -1272677996
-      Data2: 1307257168
-      Data3: -1479314301
-      Data4: -1100115096
-    Path: event:/SFX_Deafed
+      Data1: -1043189822
+      Data2: 1175662319
+      Data3: -600895823
+      Data4: -245552973
+    Path: event:/SFX_Parry
   warningDuration: 4
   roarDuration: 1.35
   roarShakeMagnitude: 0.28

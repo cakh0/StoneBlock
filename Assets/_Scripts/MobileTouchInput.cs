@@ -86,26 +86,23 @@ public class MobileTouchInput : MonoBehaviour
         if (Touchscreen.current != null)
         {
             var touches = Touchscreen.current.touches;
-            if (touches.Count > 0)
+            for (int i = 0; i < touches.Count; i++)
             {
+                TouchControl tc = touches[i];
+                bool pressed = tc.press.wasPressedThisFrame;
+                bool isDown = tc.press.isPressed;
+                if (!pressed && !isDown) continue;
+
                 handledByNewInput = true;
-                for (int i = 0; i < touches.Count; i++)
-                {
-                    TouchControl tc = touches[i];
-                    int fingerId = tc.touchId.ReadValue();
-                    if (IsPointerOverUI(fingerId)) continue;
+                int fingerId = tc.touchId.ReadValue();
+                if (IsPointerOverUI(fingerId)) continue;
 
-                    bool pressed = tc.press.wasPressedThisFrame;
-                    bool isDown = tc.press.isPressed;
-                    if (!pressed && !isDown) continue;
-
-                    Vector2 pos = tc.position.ReadValue();
-                    RegisterHalfScreenTouch(pos, pressed, isDown);
-                }
+                Vector2 pos = tc.position.ReadValue();
+                RegisterHalfScreenTouch(pos, pressed, isDown);
             }
         }
 
-        // 2. Fallback Legacy Input.touches (ghi rõ UnityEngine.TouchPhase để tránh trùng namespace)
+        // 2. Fallback Legacy Input.touches
         if (!handledByNewInput && Input.touchCount > 0)
         {
             for (int i = 0; i < Input.touchCount; i++)
@@ -125,7 +122,7 @@ public class MobileTouchInput : MonoBehaviour
 
 #if UNITY_EDITOR
         // 3. Test click chuột vào nửa trái / nửa phải màn hình Game trong Unity Editor
-        if (testTouchWithMouseInEditor && Input.touchCount == 0)
+        if (testTouchWithMouseInEditor && Input.touchCount == 0 && !handledByNewInput)
         {
             if (!IsPointerOverUI(-1))
             {
@@ -161,8 +158,11 @@ public class MobileTouchInput : MonoBehaviour
     private bool IsPointerOverUI(int fingerId)
     {
         if (EventSystem.current == null) return false;
-        return EventSystem.current.IsPointerOverGameObject(fingerId) ||
-               EventSystem.current.IsPointerOverGameObject();
+        if (fingerId >= 0)
+        {
+            return EventSystem.current.IsPointerOverGameObject(fingerId);
+        }
+        return EventSystem.current.IsPointerOverGameObject();
     }
 
     private IEnumerator ShowTemporaryMobileZoneGuide()

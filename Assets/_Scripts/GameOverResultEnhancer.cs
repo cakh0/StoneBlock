@@ -71,7 +71,7 @@ public class GameOverResultEnhancer : MonoBehaviour
 
     void LateUpdate()
     {
-        if (gameOverPanelRect == null || (restartButton == null && homeButton == null))
+        if (gameOverPanelRect == null || restartButton == null || homeButton == null)
         {
             FindGameOverReferences();
         }
@@ -102,6 +102,27 @@ public class GameOverResultEnhancer : MonoBehaviour
 
     private void FindGameOverReferences()
     {
+        if (gameOverPanelRect == null && GameFlowManager.Instance != null && GameFlowManager.Instance.gameOverPanel != null)
+        {
+            gameOverPanelRect = GameFlowManager.Instance.gameOverPanel.GetComponent<RectTransform>();
+        }
+
+        if (gameOverPanelRect == null)
+        {
+            GameObject foundPanel = GameObject.Find("GameOverPanel");
+            if (foundPanel != null) gameOverPanelRect = foundPanel.GetComponent<RectTransform>();
+        }
+
+        // Lấy trực tiếp từ GameFlowManager nếu đã gán sẵn
+        if (GameFlowManager.Instance != null)
+        {
+            if (restartButton == null && GameFlowManager.Instance.restartButton != null)
+                restartButton = GameFlowManager.Instance.restartButton;
+            if (homeButton == null && GameFlowManager.Instance.homeButton != null)
+                homeButton = GameFlowManager.Instance.homeButton;
+        }
+
+        // Tìm theo tên hoặc nhãn trong toàn bộ Button
         Button[] allButtons = FindObjectsByType<Button>(FindObjectsInactive.Include, FindObjectsSortMode.None);
         foreach (Button btn in allButtons)
         {
@@ -143,6 +164,26 @@ public class GameOverResultEnhancer : MonoBehaviour
                     break;
                 }
                 current = current.parent;
+            }
+        }
+
+        // Fallback: Lấy 2 nút con (Button và Button (1)) nằm trực tiếp trong GameOverPanel
+        if (gameOverPanelRect != null && (restartButton == null || homeButton == null))
+        {
+            Button[] panelButtons = gameOverPanelRect.GetComponentsInChildren<Button>(true);
+            for (int i = 0; i < panelButtons.Length; i++)
+            {
+                Button b = panelButtons[i];
+                if (b == null) continue;
+                if (restartButton == null && b != homeButton)
+                {
+                    restartButton = b;
+                }
+                else if (homeButton == null && b != restartButton)
+                {
+                    homeButton = b;
+                    break;
+                }
             }
         }
 
@@ -237,14 +278,16 @@ public class GameOverResultEnhancer : MonoBehaviour
             homeButton = homeObj.GetComponent<Button>();
         }
 
-        restartButton.gameObject.SetActive(true);
-        homeButton.gameObject.SetActive(true);
+        EnsureButtonVisible(restartButton);
+        EnsureButtonVisible(homeButton);
 
         RectTransform rRect = restartButton.GetComponent<RectTransform>();
         RectTransform hRect = homeButton.GetComponent<RectTransform>();
         RectTransform parentRect = rRect.parent as RectTransform;
 
-        // Lấy kích thước chuẩn của GameOverPanel
+        if (rRect.localScale.sqrMagnitude < 0.001f) rRect.localScale = Vector3.one;
+        hRect.localScale = rRect.localScale;
+
         float panelW = gameOverPanelRect != null && Mathf.Abs(gameOverPanelRect.rect.width) > 10f
             ? Mathf.Abs(gameOverPanelRect.rect.width)
             : (parentRect != null ? Mathf.Abs(parentRect.rect.width) : Screen.width);
@@ -253,14 +296,12 @@ public class GameOverResultEnhancer : MonoBehaviour
             ? Mathf.Abs(gameOverPanelRect.rect.height)
             : (parentRect != null ? Mathf.Abs(parentRect.rect.height) : Screen.height);
 
-        // Tính kích thước nút và khoảng cách dựa theo GameOverPanel
         float computedBtnWidth = Mathf.Clamp(panelW * buttonWidthRatio, minButtonWidth, maxButtonWidth);
         float computedBtnHeight = buttonHeightRatio > 0f
             ? Mathf.Clamp(panelH * buttonHeightRatio, 44f, 140f)
-            : rRect.sizeDelta.y;
+            : Mathf.Max(48f, rRect.sizeDelta.y);
         float computedSpacing = Mathf.Clamp(panelW * spacingRatio, minSpacing, maxSpacing);
 
-        // Tính tâm X và vị trí Y theo GameOverPanel
         float centerX = 0f;
         if (gameOverPanelRect != null && parentRect != null && gameOverPanelRect != parentRect)
         {
@@ -276,8 +317,10 @@ public class GameOverResultEnhancer : MonoBehaviour
         float posY = rRect.anchoredPosition.y + (panelH * verticalOffsetRatio);
         float halfSpan = (computedBtnWidth * 0.5f) + (computedSpacing * 0.5f);
 
-        rRect.anchorMin = new Vector2(0.5f, rRect.anchorMin.y);
-        rRect.anchorMax = new Vector2(0.5f, rRect.anchorMax.y);
+        float anchorY = Mathf.Approximately(rRect.anchorMin.y, rRect.anchorMax.y) ? rRect.anchorMin.y : 0.5f;
+
+        rRect.anchorMin = new Vector2(0.5f, anchorY);
+        rRect.anchorMax = new Vector2(0.5f, anchorY);
         rRect.pivot = new Vector2(0.5f, 0.5f);
         rRect.sizeDelta = new Vector2(computedBtnWidth, computedBtnHeight);
         rRect.anchoredPosition = new Vector2(centerX - halfSpan, posY);
@@ -287,7 +330,6 @@ public class GameOverResultEnhancer : MonoBehaviour
         hRect.pivot = rRect.pivot;
         hRect.sizeDelta = new Vector2(computedBtnWidth, computedBtnHeight);
         hRect.anchoredPosition = new Vector2(centerX + halfSpan, posY);
-        hRect.localScale = rRect.localScale;
 
         SetButtonLabel(restartButton.gameObject, "RESTART");
         SetButtonLabel(homeButton.gameObject, "HOME");
@@ -299,21 +341,69 @@ public class GameOverResultEnhancer : MonoBehaviour
         homeButton.onClick.AddListener(GoToHomeScene);
     }
 
+    private void EnsureButtonVisible(Button btn)
+    {
+        if (btn == null) return;
+        btn.gameObject.SetActive(true);
+        btn.interactable = true;
+        btn.transform.SetAsLastSibling();
+
+        Image img = btn.GetComponent<Image>();
+        if (img != null)
+        {
+            img.enabled = true;
+            img.raycastTarget = true;
+            if (img.color.a < 0.05f)
+            {
+                Color c = img.color;
+                c.a = 1f;
+                img.color = c;
+            }
+        }
+    }
+
     private void SetButtonLabel(GameObject btnObj, string text)
     {
         TextMeshProUGUI tmp = btnObj.GetComponentInChildren<TextMeshProUGUI>(true);
         if (tmp != null)
         {
+            tmp.gameObject.SetActive(true);
+            tmp.enabled = true;
             tmp.text = text;
+            if (tmp.color.a < 0.05f)
+            {
+                Color c = tmp.color;
+                c.a = 1f;
+                tmp.color = c;
+            }
             return;
         }
         Text legacy = btnObj.GetComponentInChildren<Text>(true);
-        if (legacy != null) legacy.text = text;
+        if (legacy != null)
+        {
+            legacy.gameObject.SetActive(true);
+            legacy.enabled = true;
+            legacy.text = text;
+        }
     }
 
     public void RestartGameplayClean()
     {
-        LoadCleanScene(SceneManager.GetActiveScene().name, null);
+        if (isTransitioning) return;
+        isTransitioning = true;
+
+        Time.timeScale = 1f;
+        Time.fixedDeltaTime = 0.02f;
+        AudioListener.pause = false;
+
+        if (GameFlowManager.Instance != null)
+        {
+            GameFlowManager.Instance.StopAndReleaseEndAudio(true);
+            GameFlowManager.Instance.StopBGMImmediate();
+        }
+        StopAllFmodAudioSafe();
+
+        CupheadLoadingTransition.RestartCurrentScene();
     }
 
     public void GoToHomeScene()
@@ -333,6 +423,7 @@ public class GameOverResultEnhancer : MonoBehaviour
 
         if (GameFlowManager.Instance != null)
         {
+            GameFlowManager.Instance.StopAndReleaseEndAudio(true);
             GameFlowManager.Instance.StopBGMImmediate();
         }
         StopAllFmodAudioSafe();

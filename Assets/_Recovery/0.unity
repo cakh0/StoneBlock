@@ -1178,6 +1178,8 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::CupheadSettingsUI
   pauseButton: {fileID: 603195502}
+  gameplaySceneName: MainGameplay
+  mainSceneName: MainScene
   togglePauseKey: 27
   customVintageFont: {fileID: 11400000, guid: 8f586378b4e144a9851e7b34d9b748ee, type: 2}
   pauseGameWhenOpen: 1
@@ -1204,15 +1206,24 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::HomeScreenController
   gameplayScene: {fileID: 102900000, guid: 8c9cfa26abfee488c85f1582747f6a02, type: 3}
+  mainMenuScene: {fileID: 0}
+  titleHomeScene: {fileID: 0}
   gameplaySceneName: MainGameplay
   gameplayScenePath: Assets/Scenes/MainGameplay.unity
+  mainMenuSceneName: MainScene
+  mainMenuScenePath: 
+  titleHomeSceneName: HomeScene
+  titleHomeScenePath: 
+  stageLevels: []
+  showCupheadStageAndBoosterBar: 1
+  unlockAllStagesForTesting: 0
   homeBgmEvent:
     Guid:
-      Data1: -169703342
-      Data2: 1123746366
-      Data3: -1395279707
-      Data4: 1775273814
-    Path: event:/SFX_Win_Loss
+      Data1: -1243252063
+      Data2: 1116725247
+      Data3: 447914896
+      Data4: -1835435651
+    Path: event:/SFX_Roar_01
   homeBgmVolume: 1
   syncWithSavedBgmVolume: 1
   tapAnywhereToStart: 1
@@ -1282,6 +1293,9 @@ MonoBehaviour:
   gameplaySceneAsset: {fileID: 102900000, guid: 8c9cfa26abfee488c85f1582747f6a02, type: 3}
   gameplaySceneName: MainGameplay
   gameplayScenePath: Assets/Scenes/MainGameplay.unity
+  mainSceneAsset: {fileID: 0}
+  mainSceneName: MainScene
+  mainScenePath: 
   homeSceneAsset: {fileID: 102900000, guid: 7b92a320b7e188f4db1e96171c244849, type: 3}
   homeSceneName: HomeScene
   homeScenePath: Assets/Scenes/HomeScene.unity
@@ -1297,6 +1311,7 @@ MonoBehaviour:
   showLoadingText: 0
   loadingLabelText: NOW LOADING...
   autoHookHomeButtonsInGameplay: 1
+  homeButtonRoutesToMainScreen: 1
 --- !u!1 &2056973704
 GameObject:
   m_ObjectHideFlags: 0

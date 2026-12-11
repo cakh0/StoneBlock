@@ -1,5 +1,9 @@
+using System;
 using System.Collections;
+using System.Collections.Generic;
+using System.Reflection;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 using TMPro;
 using FMODUnity;
@@ -10,9 +14,16 @@ public class BossController : MonoBehaviour
     [Header("Thông tin hiển thị Boss")]
     public string bossDisplayName = "KING PIGZILLA";
     public string bossThreatTitle = "THREAT LEVEL: KAIJU";
+    [Tooltip("Tự động lật ngang Sprite để Boss quay mặt sang trái đối diện với Player")]
+    public bool faceLeftTowardsPlayer = true;
     public Vector2 mouthOffset = new Vector2(-0.85f, 0.05f);
     public int shockwaveCount = 3;
     public Color shockwaveColor = new Color(1f, 0.88f, 0.35f, 0.95f);
+
+    [Header("Bảng Result khi thắng Boss (Giống bảng Lost)")]
+    [Tooltip("Thời gian chờ (giây) sau khi Boss nổ xong trước khi hiện bảng Result")]
+    public float resultPanelDelay = 0.6f;
+    public string stageClearTitle = "KNOCKOUT! STAGE CLEAR";
 
     [Header("Giao diện Warning & Tên Boss (Cuphead 1930s Style)")]
     [Tooltip("Tự động dựng giao diện Warning & Title Card phong cách Cuphead lên HUD Canvas")]
@@ -22,13 +33,29 @@ public class BossController : MonoBehaviour
     [Tooltip("Font chữ cổ điển (tự lấy font trên HUD Canvas nếu để trống)")]
     public TMP_FontAsset customVintageFont;
 
-    [Header("Đặc tính di chuyển (Tag Flyable)")]
-    [Tooltip("Tick chọn nếu Boss có tag Flyable (bay lơ lửng được ở Air Zone). Bỏ tick nếu Boss chỉ nhảy lên rồi rơi xuống.")]
+    [Header("Di chuyển & Phase kiểu Cuphead")]
+    [Tooltip("Tick chọn nếu Boss bay lơ lửng được ở Air Zone. Bỏ tick nếu Boss nhảy lên rồi rơi xuống.")]
     public bool flyable = false;
+    public BossMoveStyle moveStyle = BossMoveStyle.CupheadDynamic;
+    [Range(0.5f, 2.5f)] public float moveSpeedMultiplier = 1.0f;
+    [Tooltip("Biên độ lượn ngang X kiểu Cuphead")]
+    public float horizontalSwayRange = 1.15f;
+    [Tooltip("Tốc độ lượn ngang X")]
+    public float horizontalSwaySpeed = 2.1f;
+    [Tooltip("Khoảng lùi lấy đà (Telegraph) trước khi tung đòn")]
+    public float telegraphPullbackDistance = 0.85f;
+    [Tooltip("Khoảng lao tới khi nhả đòn")]
+    public float lungeForwardDistance = 1.1f;
     [Tooltip("Biên độ nhấp nhô khi Boss Flyable lơ lửng trên Air Zone")]
-    public float airHoverAmplitude = 0.18f;
+    public float airHoverAmplitude = 0.22f;
     [Tooltip("Tốc độ nhấp nhô khi Boss Flyable lơ lửng trên Air Zone")]
     public float airHoverFrequency = 3.2f;
+    [Tooltip("Bật hiệu ứng Co giãn Rubber-hose 1930s")]
+    public bool enableRubberHoseSquash = true;
+
+    [Header("Chuyển Phase 2 khi còn <= 50% máu")]
+    public bool enablePhase2Enrage = true;
+    public Color phase2EnrageTint = new Color(1f, 0.45f, 0.35f, 1f);
 
     [Header("Căn chỉnh trục Y thẳng hàng với Player & HitZone")]
     public bool alignWithHitZoneLanes = true;
@@ -73,15 +100,21 @@ public class BossController : MonoBehaviour
     [Range(0f, 0.95f)] public float parryChance = 0.55f;
     [Tooltip("Tỉ lệ Boss bắn đạn ra cả 2 hàng Air và Ground cùng lúc")]
     [Range(0f, 1f)] public float doubleLaneAttackChance = 0.35f;
-    [Tooltip("Khi bắn cả 2 hàng, tỉ lệ CẢ 2 VIÊN ĐẠN đều là đạn Parry (nếu không thì 1 Parry + 1 thường, không bao giờ 2 đạn thường)")]
+    [Tooltip("Khi bắn cả 2 hàng, tỉ lệ CẢ 2 VIÊN ĐẠN đều là đạn Parry")]
     [Range(0f, 1f)] public float dualParryChance = 0.5f;
-    [Tooltip("Tích chọn để đòn bắn 2 lane luôn là 2 đạn Parry (không kèm đạn thường)")]
+    [Tooltip("Tích chọn để đòn bắn 2 lane luôn là 2 đạn Parry")]
     public bool doubleLaneAlwaysDualParry = false;
 
     [Header("Đạn riêng của Boss này")]
     public GameObject bossBulletPrefab;
     public Sprite normalBulletSprite;
     public Sprite parryBulletSprite;
+    [Tooltip("Hệ số nhân kích thước đạn (1 = giữ nguyên, 0.5 = thu nhỏ còn 50%)")]
+    [Range(0.05f, 4f)] public float bulletScaleMultiplier = 1.0f;
+    [Tooltip("Tự động ép mọi Sprite đạn về đúng kích thước chuẩn bên dưới (tránh đạn to quá cỡ)")]
+    public bool normalizeBulletWorldSize = true;
+    [Tooltip("Đường kính chuẩn của viên đạn tính theo đơn vị Unity (World Units)")]
+    public float targetBulletWorldSize = 1.15f;
 
     [Header("Nhạc nền (BGM) & SFX FMOD riêng của Boss này")]
     public EventReference bossBgmEvent;
@@ -129,11 +162,19 @@ public class BossController : MonoBehaviour
     private float fightElapsedTime = 0f;
     private bool isFighting = false;
     private bool isHitstopActive = false;
+    private bool isPhase2Active = false;
+
+    private float dynamicActionOffsetX = 0f;
+    private float squashImpulse = 0f;
+    private Vector3 previousFramePos;
+    private bool isStageBossEncounter = false;
+    private BossData activeStageBossData;
 
     private SpriteRenderer bossSprite;
     private Animator bossAnimator;
     private Color originalColor = Color.white;
     private Vector3 prefabBaseScale;
+    private bool initialFlipX = false;
     private EventInstance sirenInstance;
     private bool isInitialized = false;
 
@@ -191,11 +232,118 @@ public class BossController : MonoBehaviour
         if (isInitialized) return;
         isInitialized = true;
 
-        bossSprite = GetComponentInChildren<SpriteRenderer>();
-        bossAnimator = GetComponentInChildren<Animator>();
+        SpriteRenderer[] renderers = GetComponentsInChildren<SpriteRenderer>(true);
+        foreach (SpriteRenderer sr in renderers)
+        {
+            if (sr != null && sr.sprite != null)
+            {
+                bossSprite = sr;
+                break;
+            }
+        }
+        if (bossSprite == null && renderers.Length > 0)
+        {
+            bossSprite = renderers[0];
+        }
 
-        if (bossSprite != null) originalColor = bossSprite.color;
-        prefabBaseScale = transform.localScale;
+        bossAnimator = GetComponentInChildren<Animator>(true);
+
+        if (bossSprite != null)
+        {
+            originalColor = bossSprite.color;
+            initialFlipX = faceLeftTowardsPlayer ? true : bossSprite.flipX;
+            bossSprite.flipX = initialFlipX;
+        }
+
+        prefabBaseScale = new Vector3(
+            Mathf.Abs(transform.localScale.x) > 0.001f ? Mathf.Abs(transform.localScale.x) : 1f,
+            Mathf.Abs(transform.localScale.y) > 0.001f ? Mathf.Abs(transform.localScale.y) : 1f,
+            Mathf.Abs(transform.localScale.z) > 0.001f ? Mathf.Abs(transform.localScale.z) : 1f
+        );
+    }
+
+    public void ApplyBossData(BossData data, bool applyBackground = true)
+    {
+        if (data == null) return;
+        EnsureComponentsCached();
+
+        activeStageBossData = data;
+        isStageBossEncounter = true;
+        bossDisplayName = string.IsNullOrEmpty(data.bossName) ? bossDisplayName : data.bossName;
+        bossThreatTitle = string.IsNullOrEmpty(data.threatTitle) ? bossThreatTitle : data.threatTitle;
+        warningSubText = string.IsNullOrEmpty(data.levelTitle) ? warningSubText : data.levelTitle;
+
+        if (applyBackground)
+        {
+            Sprite bossBg = data.GetEffectiveBackground(true);
+            if (bossBg != null)
+            {
+                LevelSessionState.ApplyStageBackground(bossBg);
+            }
+        }
+
+        if (data.bossSprite != null && bossSprite != null)
+        {
+            if (bossAnimator != null)
+            {
+                bossAnimator.enabled = false;
+            }
+            bossSprite.sprite = data.bossSprite;
+            bossSprite.flipX = faceLeftTowardsPlayer ? true : initialFlipX;
+        }
+
+        if (data.spriteScale != Vector3.zero)
+        {
+            prefabBaseScale = new Vector3(
+                Mathf.Abs(data.spriteScale.x),
+                Mathf.Abs(data.spriteScale.y),
+                Mathf.Abs(data.spriteScale.z)
+            );
+            transform.localScale = prefabBaseScale;
+        }
+
+        mouthOffset = data.mouthOffset;
+        shockwaveColor = data.shockwaveColor;
+
+        flyable = data.flyableBoss;
+        moveStyle = data.moveStyle;
+        moveSpeedMultiplier = Mathf.Max(0.5f, data.moveSpeedMultiplier);
+        enablePhase2Enrage = data.enablePhase2Enrage;
+        phase2EnrageTint = data.phase2EnrageTint;
+
+        maxBossHP = Mathf.Max(1, data.maxHP);
+        parriesToKillBoss = maxBossHP;
+        fireInterval = Mathf.Max(minFireInterval, data.fireInterval);
+        bulletSpeed = Mathf.Max(3f, data.bulletSpeed);
+        parryChance = Mathf.Clamp01(data.parryChance);
+
+        if (data.normalBulletSprite != null) normalBulletSprite = data.normalBulletSprite;
+        if (data.parryBulletSprite != null) parryBulletSprite = data.parryBulletSprite;
+        if (data.bulletScaleMultiplier > 0.01f) bulletScaleMultiplier = data.bulletScaleMultiplier;
+        if (data.customBulletWorldSize > 0.01f) targetBulletWorldSize = data.customBulletWorldSize;
+        if (!data.customRoarEvent.IsNull) roarEvent = data.customRoarEvent;
+        if (!data.levelBgmEvent.IsNull) bossBgmEvent = data.levelBgmEvent;
+    }
+
+    void LateUpdate()
+    {
+        bool targetFlipX = faceLeftTowardsPlayer ? true : initialFlipX;
+        if (bossSprite != null && bossSprite.flipX != targetFlipX)
+        {
+            bossSprite.flipX = targetFlipX;
+        }
+
+        Vector3 s = transform.localScale;
+        if (s.x < 0f || s.y < 0f)
+        {
+            transform.localScale = new Vector3(Mathf.Abs(s.x), Mathf.Abs(s.y), Mathf.Abs(s.z));
+        }
+
+        Vector3 euler = transform.eulerAngles;
+        if (Mathf.Abs(euler.x) > 0.01f || Mathf.Abs(euler.y) > 0.01f)
+        {
+            transform.rotation = Quaternion.Euler(0f, 0f, euler.z);
+        }
     }
 
     private Canvas ResolveMainHudCanvas()
@@ -232,7 +380,7 @@ public class BossController : MonoBehaviour
         Transform current = target.parent;
         while (current != null)
         {
-            if (string.Equals(current.name, ancestorName, System.StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(current.name, ancestorName, StringComparison.OrdinalIgnoreCase))
                 return true;
             current = current.parent;
         }
@@ -244,7 +392,7 @@ public class BossController : MonoBehaviour
         if (parent == null) return null;
         foreach (Transform child in parent.GetComponentsInChildren<Transform>(true))
         {
-            if (child != parent && string.Equals(child.name, targetName, System.StringComparison.OrdinalIgnoreCase))
+            if (child != parent && string.Equals(child.name, targetName, StringComparison.OrdinalIgnoreCase))
                 return child;
         }
         return null;
@@ -355,11 +503,16 @@ public class BossController : MonoBehaviour
 
     public int CalculateRequiredParriesForWave(int waveIndex)
     {
+        if (isStageBossEncounter && LevelSessionState.IsStageMode && LevelSessionState.CurrentStageData != null)
+        {
+            return Mathf.Max(1, LevelSessionState.CurrentStageData.maxHP);
+        }
+
         int baseVal = Mathf.Max(1, useParryKillCount ? parriesToKillBoss : maxBossHP);
         if (!scaleParriesByWave) return baseVal;
 
         int step = extraParriesPerWave > 0 ? extraParriesPerWave : 2;
-        int maxCap = Mathf.Max(baseVal + 9, maxParriesToKillBoss);
+        int maxCap = Mathf.Max(baseVal + 15, maxParriesToKillBoss);
         return Mathf.Clamp(baseVal + (Mathf.Max(0, waveIndex) * step), 1, maxCap);
     }
 
@@ -369,8 +522,25 @@ public class BossController : MonoBehaviour
         EnsureComponentsCached();
         EnsureSceneReferences();
 
+        if (LevelSessionState.IsStageMode && LevelSessionState.CurrentStageData != null)
+        {
+            ApplyBossData(LevelSessionState.CurrentStageData, true);
+        }
+        else if (activeStageBossData != null)
+        {
+            bool applyBg = EndlessStageBossPool.Instance == null || EndlessStageBossPool.Instance.changeBackgroundByBossStage;
+            ApplyBossData(activeStageBossData, applyBg);
+        }
+        else
+        {
+            isStageBossEncounter = false;
+        }
+
         currentWaveStep = Mathf.Max(0, waveIndex);
         fightElapsedTime = 0f;
+        isPhase2Active = false;
+        dynamicActionOffsetX = 0f;
+        squashImpulse = 0f;
 
         maxBossHP = CalculateRequiredParriesForWave(currentWaveStep);
         currentBossHP = maxBossHP;
@@ -395,6 +565,7 @@ public class BossController : MonoBehaviour
 
         float startY = GetGroundLaneY() + bossGroundYOffset;
         transform.position = new Vector3(13.5f, startY, 0f);
+        previousFramePos = transform.position;
         transform.localScale = prefabBaseScale;
         transform.rotation = Quaternion.identity;
 
@@ -402,11 +573,20 @@ public class BossController : MonoBehaviour
         {
             bossSprite.enabled = true;
             bossSprite.color = originalColor;
+            bossSprite.flipX = faceLeftTowardsPlayer ? true : initialFlipX;
         }
+
+        bool hasCustomStageSprite = isStageBossEncounter
+            && activeStageBossData != null
+            && activeStageBossData.bossSprite != null;
 
         if (bossAnimator != null)
         {
-            bossAnimator.speed = 1f;
+            bossAnimator.enabled = !hasCustomStageSprite;
+            if (bossAnimator.enabled)
+            {
+                bossAnimator.speed = 1f;
+            }
         }
 
         StopAllCoroutines();
@@ -424,10 +604,20 @@ public class BossController : MonoBehaviour
 
     private void GetCurrentScaledCombatStats(out float currentInterval, out float currentSpeed)
     {
+        if (isStageBossEncounter && activeStageBossData != null)
+        {
+            float waveBoost = LevelSessionState.IsStageMode ? 1f : (1f + currentWaveStep * 0.06f);
+            currentInterval = Mathf.Max(minFireInterval, activeStageBossData.GetEffectiveBeatInterval(isPhase2Active) / waveBoost);
+            currentSpeed = Mathf.Min(maxBulletSpeed, activeStageBossData.GetEffectiveBulletSpeed(isPhase2Active) * Mathf.Lerp(1f, waveBoost, 0.7f));
+            return;
+        }
+
+        float phaseTempoMult = isPhase2Active ? 1.20f : 1.0f;
+
         if (!enableEndlessBossScaling)
         {
-            currentInterval = Mathf.Max(minFireInterval, fireInterval);
-            currentSpeed = Mathf.Min(maxBulletSpeed, bulletSpeed);
+            currentInterval = Mathf.Max(minFireInterval, fireInterval / phaseTempoMult);
+            currentSpeed = Mathf.Min(maxBulletSpeed, bulletSpeed * (isPhase2Active ? 1.12f : 1.0f));
             return;
         }
 
@@ -435,10 +625,10 @@ public class BossController : MonoBehaviour
             ? Mathf.Max(1f, spawner.CurrentEnemySpeedMultiplier)
             : 1f;
 
-        float rawInterval = (fireInterval - (currentWaveStep * fireAccelerationPerWave) - (fightElapsedTime * fireIntervalDropPerSecond)) / Mathf.Lerp(1f, spawnerMult, 0.55f);
+        float rawInterval = (fireInterval - (currentWaveStep * fireAccelerationPerWave) - (fightElapsedTime * fireIntervalDropPerSecond)) / (Mathf.Lerp(1f, spawnerMult, 0.55f) * phaseTempoMult);
         currentInterval = Mathf.Clamp(rawInterval, minFireInterval, fireInterval);
 
-        float rawSpeed = (bulletSpeed + (currentWaveStep * bulletSpeedBonusPerWave) + (fightElapsedTime * bulletSpeedGainPerSecond)) * Mathf.Lerp(1f, spawnerMult, 0.45f);
+        float rawSpeed = (bulletSpeed + (currentWaveStep * bulletSpeedBonusPerWave) + (fightElapsedTime * bulletSpeedGainPerSecond)) * Mathf.Lerp(1f, spawnerMult, 0.45f) * (isPhase2Active ? 1.12f : 1.0f);
         currentSpeed = Mathf.Clamp(rawSpeed, bulletSpeed, maxBulletSpeed);
     }
 
@@ -452,7 +642,11 @@ public class BossController : MonoBehaviour
 
     private bool ChooseNextSingleLaneIsAir()
     {
-        int lane = Random.value < 0.5f ? 1 : 0;
+        float airProb = (isStageBossEncounter && activeStageBossData != null)
+            ? Mathf.Clamp(activeStageBossData.airNoteRatio, 0.1f, 0.9f)
+            : 0.5f;
+
+        int lane = UnityEngine.Random.value < airProb ? 1 : 0;
         if (lane == lastSingleLane)
         {
             sameSingleLaneStreak++;
@@ -469,6 +663,107 @@ public class BossController : MonoBehaviour
 
         lastSingleLane = lane;
         return lane == 1;
+    }
+
+    private float ComputeCupheadBattleX()
+    {
+        if (moveStyle == BossMoveStyle.ClassicStaticX)
+        {
+            return bossRestX + dynamicActionOffsetX;
+        }
+
+        float speedScale = moveSpeedMultiplier * (isPhase2Active ? 1.25f : 1.0f);
+        float sway = 0f;
+
+        switch (moveStyle)
+        {
+            case BossMoveStyle.HoverFigureEight:
+                sway = Mathf.Sin(fightElapsedTime * horizontalSwaySpeed * speedScale) * (horizontalSwayRange * 1.25f);
+                break;
+
+            case BossMoveStyle.AggressiveLunge:
+                sway = Mathf.Sin(fightElapsedTime * horizontalSwaySpeed * 0.85f * speedScale) * (horizontalSwayRange * 0.7f);
+                break;
+
+            case BossMoveStyle.CupheadDynamic:
+            default:
+                sway = Mathf.Sin(fightElapsedTime * horizontalSwaySpeed * speedScale) * horizontalSwayRange;
+                break;
+        }
+
+        return bossRestX + sway + dynamicActionOffsetX;
+    }
+
+    private void ApplyCupheadRubberHoseMotion(float dt)
+    {
+        if (!enableRubberHoseSquash) return;
+
+        float safeDt = Mathf.Max(dt, 0.008f);
+        Vector3 rawVelocity = (transform.position - previousFramePos) / safeDt;
+        previousFramePos = transform.position;
+
+        Vector3 clampedVel = new Vector3(
+            Mathf.Clamp(rawVelocity.x, -12f, 12f),
+            Mathf.Clamp(rawVelocity.y, -12f, 12f),
+            0f
+        );
+
+        squashImpulse = Mathf.MoveTowards(squashImpulse, 0f, dt * 4.5f);
+
+        float idleBreath = Mathf.Sin(fightElapsedTime * 7.5f) * 0.04f;
+        float velocityStretchY = Mathf.Clamp(clampedVel.y * 0.01f, -0.12f, 0.14f);
+        float totalStretchY = Mathf.Clamp(idleBreath + velocityStretchY - squashImpulse, -0.22f, 0.24f);
+
+        float multX = Mathf.Clamp(1f - totalStretchY * 0.85f, 0.78f, 1.25f);
+        float multY = Mathf.Clamp(1f + totalStretchY, 0.78f, 1.25f);
+
+        transform.localScale = new Vector3(
+            Mathf.Abs(prefabBaseScale.x) * multX,
+            Mathf.Abs(prefabBaseScale.y) * multY,
+            Mathf.Abs(prefabBaseScale.z)
+        );
+
+        float tiltZ = Mathf.Clamp(-clampedVel.x * 1.2f + clampedVel.y * 0.6f, -9f, 9f);
+        transform.rotation = Quaternion.Lerp(transform.rotation, Quaternion.Euler(0f, 0f, tiltZ), dt * 14f);
+    }
+
+    private IEnumerator PlayPhase2EnrageTransition()
+    {
+        isPhase2Active = true;
+        PlayBossEvent(roarEvent);
+
+        Transform camTransform = Camera.main != null ? Camera.main.transform : null;
+        Vector3 originalCamPos = camTransform != null ? camTransform.position : Vector3.zero;
+
+        RoarShockwave.Spawn(transform.TransformPoint(mouthOffset), phase2EnrageTint, 18f, 0.7f);
+
+        float duration = 0.52f;
+        float elapsed = 0f;
+        while (elapsed < duration && isFighting)
+        {
+            float dt = Time.deltaTime;
+            elapsed += dt;
+
+            if (bossSprite != null)
+            {
+                bossSprite.color = (Mathf.FloorToInt(elapsed * 24f) % 2 == 0) ? VintageGold : phase2EnrageTint;
+            }
+
+            float pulse = 1f + Mathf.Sin((elapsed / duration) * Mathf.PI) * 0.18f;
+            transform.localScale = prefabBaseScale * pulse;
+
+            if (camTransform != null)
+            {
+                camTransform.position = originalCamPos + new Vector3(UnityEngine.Random.Range(-0.22f, 0.22f), UnityEngine.Random.Range(-0.22f, 0.22f), 0f);
+            }
+
+            yield return null;
+        }
+
+        if (camTransform != null) camTransform.position = originalCamPos;
+        if (bossSprite != null) bossSprite.color = phase2EnrageTint;
+        transform.localScale = prefabBaseScale;
+        previousFramePos = transform.position;
     }
 
     private IEnumerator BossBattleRoutine()
@@ -489,11 +784,13 @@ public class BossController : MonoBehaviour
 
         while (transform.position.x > bossRestX)
         {
+            float dt = Time.deltaTime;
             transform.position = Vector3.MoveTowards(
                 transform.position,
                 new Vector3(bossRestX, transform.position.y, 0f),
-                9.5f * Time.deltaTime
+                9.5f * dt
             );
+            ApplyCupheadRubberHoseMotion(dt);
             yield return null;
         }
 
@@ -501,23 +798,36 @@ public class BossController : MonoBehaviour
 
         if (bossHpContainer != null) bossHpContainer.SetActive(true);
         isFighting = true;
+        previousFramePos = transform.position;
         yield return new WaitForSeconds(0.2f);
 
         while (isFighting && currentBossHP > 0)
         {
+            if (enablePhase2Enrage && !isPhase2Active && maxBossHP >= 3 && currentBossHP <= Mathf.CeilToInt(maxBossHP * 0.5f))
+            {
+                yield return StartCoroutine(PlayPhase2EnrageTransition());
+            }
+
             GetCurrentScaledCombatStats(out float activeFireInterval, out float activeBulletSpeed);
 
             float waveProgress = enableEndlessBossScaling ? GetWaveProgressionRatio() : 0f;
-            float effectiveDoubleLaneChance = Mathf.Clamp(doubleLaneAttackChance + (waveProgress * 0.25f), 0f, 0.75f);
+            float effectiveDoubleLaneChance = (isStageBossEncounter && activeStageBossData != null)
+                ? activeStageBossData.GetEffectiveDoubleNoteChance(isPhase2Active)
+                : Mathf.Clamp(doubleLaneAttackChance + (waveProgress * 0.25f) + (isPhase2Active ? 0.15f : 0f), 0f, 0.78f);
 
-            // Nếu tắt đạn Parry thì cấm bắn 2 lane để không bao giờ sinh ra 2 đạn thường cùng lúc
-            bool shootBothLanes = (parryChance > 0f) && (Random.value < effectiveDoubleLaneChance);
+            bool shootBothLanes = (parryChance > 0f) && (UnityEngine.Random.value < effectiveDoubleLaneChance);
             float airY = GetAirLaneY();
             float groundY = GetGroundLaneY();
             float groundRestY = groundY + bossGroundYOffset;
             float airPeakY = airY + bossGroundYOffset;
 
             bool shootAirLane = ChooseNextSingleLaneIsAir();
+            float pullbackTarget = (moveStyle == BossMoveStyle.ClassicStaticX)
+                ? 0f
+                : (moveStyle == BossMoveStyle.AggressiveLunge ? telegraphPullbackDistance * 1.3f : telegraphPullbackDistance);
+            float lungeTarget = (moveStyle == BossMoveStyle.ClassicStaticX)
+                ? 0f
+                : (moveStyle == BossMoveStyle.AggressiveLunge ? -lungeForwardDistance * 1.35f : -lungeForwardDistance);
 
             if (flyable)
             {
@@ -526,9 +836,10 @@ public class BossController : MonoBehaviour
                     : (shootAirLane ? airY : groundY);
 
                 float targetBossY = targetLaneY + bossGroundYOffset;
-                float telegraphTime = Mathf.Clamp(activeFireInterval * 0.34f, 0.12f, 0.3f);
+                float telegraphTime = Mathf.Clamp(activeFireInterval * 0.34f, 0.14f, 0.32f);
                 float moveElapsed = 0f;
                 float initialY = transform.position.y;
+                float startOffsetX = dynamicActionOffsetX;
 
                 while (moveElapsed < telegraphTime && isFighting)
                 {
@@ -537,12 +848,20 @@ public class BossController : MonoBehaviour
                     fightElapsedTime += dt;
 
                     float t = Mathf.Clamp01(moveElapsed / telegraphTime);
-                    float newY = Mathf.SmoothStep(initialY, targetBossY, t);
-                    transform.position = new Vector3(bossRestX, newY, 0f);
+                    float smoothT = Mathf.SmoothStep(0f, 1f, t);
+                    float newY = Mathf.Lerp(initialY, targetBossY, smoothT);
+                    dynamicActionOffsetX = Mathf.Lerp(startOffsetX, pullbackTarget, smoothT);
+                    squashImpulse = Mathf.Lerp(0f, 0.12f, smoothT);
+
+                    transform.position = new Vector3(ComputeCupheadBattleX(), newY, 0f);
+                    ApplyCupheadRubberHoseMotion(dt);
                     yield return null;
                 }
 
                 if (!isFighting) break;
+
+                dynamicActionOffsetX = lungeTarget;
+                squashImpulse = -0.14f;
 
                 if (shootBothLanes)
                     FireDoubleLaneVolley(airY, groundY, activeBulletSpeed);
@@ -550,7 +869,7 @@ public class BossController : MonoBehaviour
                     FireSingleLaneBullet(shootAirLane, targetLaneY, activeBulletSpeed);
 
                 bool isInAir = targetBossY > groundRestY + 0.15f;
-                float remainingCooldown = Mathf.Max(0.16f, activeFireInterval - telegraphTime);
+                float remainingCooldown = Mathf.Max(0.18f, activeFireInterval - telegraphTime);
                 float cooldownElapsed = 0f;
                 while (cooldownElapsed < remainingCooldown && isFighting)
                 {
@@ -558,24 +877,27 @@ public class BossController : MonoBehaviour
                     cooldownElapsed += dt;
                     fightElapsedTime += dt;
 
+                    dynamicActionOffsetX = Mathf.Lerp(dynamicActionOffsetX, 0f, dt * 8f);
+
+                    float hoverFreq = airHoverFrequency * moveSpeedMultiplier * (isPhase2Active ? 1.25f : 1f);
+                    float hoverAmp = airHoverAmplitude * (moveStyle == BossMoveStyle.HoverFigureEight ? 1.45f : 1f);
                     float hoverOffset = isInAir
-                        ? Mathf.Sin(fightElapsedTime * airHoverFrequency) * airHoverAmplitude
-                        : 0f;
-                    transform.position = new Vector3(bossRestX, targetBossY + hoverOffset, 0f);
+                        ? Mathf.Sin(fightElapsedTime * hoverFreq) * hoverAmp
+                        : Mathf.Abs(Mathf.Sin(fightElapsedTime * 6f)) * 0.08f;
+
+                    transform.position = new Vector3(ComputeCupheadBattleX(), targetBossY + hoverOffset, 0f);
+                    ApplyCupheadRubberHoseMotion(dt);
                     yield return null;
                 }
             }
             else
             {
-                if (Mathf.Abs(transform.position.y - groundRestY) > 0.02f)
-                {
-                    transform.position = new Vector3(bossRestX, groundRestY, 0f);
-                }
-
                 if (shootAirLane || shootBothLanes)
                 {
-                    float jumpUpTime = Mathf.Clamp(activeFireInterval * 0.38f, 0.15f, 0.32f);
+                    float jumpUpTime = Mathf.Clamp(activeFireInterval * 0.36f, 0.16f, 0.32f);
                     float jumpElapsed = 0f;
+                    float startOffsetX = dynamicActionOffsetX;
+
                     while (jumpElapsed < jumpUpTime && isFighting)
                     {
                         float dt = Time.deltaTime;
@@ -585,19 +907,25 @@ public class BossController : MonoBehaviour
                         float t = Mathf.Clamp01(jumpElapsed / jumpUpTime);
                         float easeOutJump = 1f - (1f - t) * (1f - t);
                         float newY = Mathf.Lerp(groundRestY, airPeakY, easeOutJump);
-                        transform.position = new Vector3(bossRestX, newY, 0f);
+                        dynamicActionOffsetX = Mathf.Lerp(startOffsetX, pullbackTarget * 0.75f, easeOutJump);
+
+                        transform.position = new Vector3(ComputeCupheadBattleX(), newY, 0f);
+                        ApplyCupheadRubberHoseMotion(dt);
                         yield return null;
                     }
 
                     if (!isFighting) break;
-                    transform.position = new Vector3(bossRestX, airPeakY, 0f);
+
+                    dynamicActionOffsetX = lungeTarget;
+                    squashImpulse = -0.14f;
+                    transform.position = new Vector3(ComputeCupheadBattleX(), airPeakY, 0f);
 
                     if (shootBothLanes)
                         FireDoubleLaneVolley(airY, groundY, activeBulletSpeed);
                     else
                         FireSingleLaneBullet(true, airY, activeBulletSpeed);
 
-                    float fallDownTime = Mathf.Clamp(activeFireInterval * 0.38f, 0.15f, 0.32f);
+                    float fallDownTime = Mathf.Clamp(activeFireInterval * 0.36f, 0.16f, 0.32f);
                     float fallElapsed = 0f;
                     while (fallElapsed < fallDownTime && isFighting)
                     {
@@ -608,46 +936,68 @@ public class BossController : MonoBehaviour
                         float t = Mathf.Clamp01(fallElapsed / fallDownTime);
                         float easeInGravity = t * t;
                         float newY = Mathf.Lerp(airPeakY, groundRestY, easeInGravity);
-                        transform.position = new Vector3(bossRestX, newY, 0f);
+                        dynamicActionOffsetX = Mathf.Lerp(dynamicActionOffsetX, 0f, dt * 7f);
+
+                        transform.position = new Vector3(ComputeCupheadBattleX(), newY, 0f);
+                        ApplyCupheadRubberHoseMotion(dt);
                         yield return null;
                     }
 
                     if (!isFighting) break;
-                    transform.position = new Vector3(bossRestX, groundRestY, 0f);
+                    squashImpulse = 0.16f;
 
-                    float remainingCooldown = Mathf.Max(0.08f, activeFireInterval - jumpUpTime - fallDownTime);
+                    float remainingCooldown = Mathf.Max(0.12f, activeFireInterval - jumpUpTime - fallDownTime);
                     float cooldownElapsed = 0f;
                     while (cooldownElapsed < remainingCooldown && isFighting)
                     {
                         float dt = Time.deltaTime;
                         cooldownElapsed += dt;
                         fightElapsedTime += dt;
+
+                        dynamicActionOffsetX = Mathf.Lerp(dynamicActionOffsetX, 0f, dt * 8f);
+                        transform.position = new Vector3(ComputeCupheadBattleX(), groundRestY, 0f);
+                        ApplyCupheadRubberHoseMotion(dt);
                         yield return null;
                     }
                 }
                 else
                 {
-                    float telegraphTime = Mathf.Clamp(activeFireInterval * 0.34f, 0.12f, 0.3f);
+                    float telegraphTime = Mathf.Clamp(activeFireInterval * 0.34f, 0.14f, 0.3f);
                     float waitElapsed = 0f;
+                    float startOffsetX = dynamicActionOffsetX;
+
                     while (waitElapsed < telegraphTime && isFighting)
                     {
                         float dt = Time.deltaTime;
                         waitElapsed += dt;
                         fightElapsedTime += dt;
+
+                        float t = Mathf.Clamp01(waitElapsed / telegraphTime);
+                        dynamicActionOffsetX = Mathf.Lerp(startOffsetX, pullbackTarget, Mathf.SmoothStep(0f, 1f, t));
+                        squashImpulse = Mathf.Lerp(0f, 0.12f, t);
+
+                        transform.position = new Vector3(ComputeCupheadBattleX(), groundRestY, 0f);
+                        ApplyCupheadRubberHoseMotion(dt);
                         yield return null;
                     }
 
                     if (!isFighting) break;
 
+                    dynamicActionOffsetX = lungeTarget;
+                    squashImpulse = -0.15f;
                     FireSingleLaneBullet(false, groundY, activeBulletSpeed);
 
-                    float remainingCooldown = Mathf.Max(0.16f, activeFireInterval - telegraphTime);
+                    float remainingCooldown = Mathf.Max(0.18f, activeFireInterval - telegraphTime);
                     float cooldownElapsed = 0f;
                     while (cooldownElapsed < remainingCooldown && isFighting)
                     {
                         float dt = Time.deltaTime;
                         cooldownElapsed += dt;
                         fightElapsedTime += dt;
+
+                        dynamicActionOffsetX = Mathf.Lerp(dynamicActionOffsetX, 0f, dt * 8f);
+                        transform.position = new Vector3(ComputeCupheadBattleX(), groundRestY, 0f);
+                        ApplyCupheadRubberHoseMotion(dt);
                         yield return null;
                     }
                 }
@@ -960,7 +1310,7 @@ public class BossController : MonoBehaviour
         if (celTimer >= (1f / 24f))
         {
             celTimer = 0f;
-            celOffset = new Vector2(Random.Range(-2f, 2f), Random.Range(-1.5f, 1.5f));
+            celOffset = new Vector2(UnityEngine.Random.Range(-2f, 2f), UnityEngine.Random.Range(-1.5f, 1.5f));
         }
 
         float pulse = Mathf.PingPong(elapsed * 6.5f, 1f);
@@ -1025,7 +1375,7 @@ public class BossController : MonoBehaviour
             }
         }
 
-        if (bossAnimator != null && HasAnimatorParameter("Roar"))
+        if (bossAnimator != null && bossAnimator.enabled && HasAnimatorParameter("Roar"))
         {
             bossAnimator.SetTrigger("Roar");
         }
@@ -1087,8 +1437,8 @@ public class BossController : MonoBehaviour
             if (camTransform != null)
             {
                 float currentMag = roarShakeMagnitude * (1f - progress * 0.4f);
-                float offsetX = Random.Range(-1f, 1f) * currentMag;
-                float offsetY = Random.Range(-1f, 1f) * currentMag;
+                float offsetX = UnityEngine.Random.Range(-1f, 1f) * currentMag;
+                float offsetY = UnityEngine.Random.Range(-1f, 1f) * currentMag;
                 camTransform.position = originalCamPos + new Vector3(offsetX, offsetY, 0f);
             }
 
@@ -1142,8 +1492,8 @@ public class BossController : MonoBehaviour
 
                 if (camTransform != null)
                 {
-                    float offsetX = Random.Range(-1f, 1f) * (roarShakeMagnitude * 0.45f);
-                    float offsetY = Random.Range(-1f, 1f) * (roarShakeMagnitude * 0.45f);
+                    float offsetX = UnityEngine.Random.Range(-1f, 1f) * (roarShakeMagnitude * 0.45f);
+                    float offsetY = UnityEngine.Random.Range(-1f, 1f) * (roarShakeMagnitude * 0.45f);
                     camTransform.position = originalCamPos + new Vector3(offsetX, offsetY, 0f);
                 }
 
@@ -1182,7 +1532,7 @@ public class BossController : MonoBehaviour
         float waveProgress = enableEndlessBossScaling ? GetWaveProgressionRatio() : 0f;
         float effectiveParryChance = Mathf.Clamp(parryChance + (waveProgress * 0.18f), 0f, 0.85f);
 
-        bool isParry = (consecutiveNonParry >= 2) || (Random.value < effectiveParryChance);
+        bool isParry = (consecutiveNonParry >= 2) || (UnityEngine.Random.value < effectiveParryChance);
         if (isParry) consecutiveNonParry = 0;
         else consecutiveNonParry++;
         return isParry;
@@ -1202,21 +1552,18 @@ public class BossController : MonoBehaviour
         float waveProgress = enableEndlessBossScaling ? GetWaveProgressionRatio() : 0f;
         float effectiveDualParry = Mathf.Clamp(dualParryChance + (waveProgress * 0.2f), 0f, 0.85f);
 
-        bool forceBothParry = doubleLaneAlwaysDualParry || ((parryChance > 0f) && (Random.value < effectiveDualParry));
+        bool forceBothParry = doubleLaneAlwaysDualParry || ((parryChance > 0f) && (UnityEngine.Random.value < effectiveDualParry));
         bool airIsParry;
         bool groundIsParry;
 
         if (forceBothParry)
         {
-            // Cả 2 viên đều là đạn Parry
             airIsParry = true;
             groundIsParry = true;
         }
         else
         {
-            // Cấm đạn thường xuất hiện trên cả 2 lane cùng lúc:
-            // Chỉ tối đa 1 lane bắn đạn thường, lane còn lại BẮT BUỘC là đạn Parry
-            bool airGetsParry = Random.value < 0.5f;
+            bool airGetsParry = UnityEngine.Random.value < 0.5f;
             airIsParry = airGetsParry;
             groundIsParry = !airGetsParry;
         }
@@ -1264,6 +1611,32 @@ public class BossController : MonoBehaviour
             parryEvent,
             isAirLane
         );
+
+        ScaleBossBullet(bulletObj, isParry);
+    }
+
+    public void ScaleBossBullet(GameObject bulletObj, bool isParry = false)
+    {
+        if (bulletObj == null) return;
+
+        SpriteRenderer sr = bulletObj.GetComponentInChildren<SpriteRenderer>();
+        float safeMultiplier = Mathf.Max(0.05f, bulletScaleMultiplier);
+
+        if (normalizeBulletWorldSize && sr != null && sr.sprite != null)
+        {
+            Vector2 spriteWorldSize = sr.sprite.bounds.size;
+            float maxDimension = Mathf.Max(spriteWorldSize.x, spriteWorldSize.y);
+
+            if (maxDimension > 0.001f)
+            {
+                float normalizedScale = (targetBulletWorldSize / maxDimension) * safeMultiplier;
+                if (isParry) normalizedScale *= 1.12f;
+                bulletObj.transform.localScale = Vector3.one * normalizedScale;
+                return;
+            }
+        }
+
+        bulletObj.transform.localScale *= safeMultiplier;
     }
 
     public void TakeBossDamage(int damage)
@@ -1298,7 +1671,7 @@ public class BossController : MonoBehaviour
         if (CupheadKnockoutEffect.HoldBossForKnockout(this, () =>
         {
             this.enabled = true;
-            if (bossAnimator != null) bossAnimator.speed = 1f;
+            if (bossAnimator != null && bossAnimator.enabled) bossAnimator.speed = 1f;
             if (bossSprite != null) bossSprite.color = originalColor;
             StartCoroutine(DefeatBossRoutine());
         }))
@@ -1347,7 +1720,7 @@ public class BossController : MonoBehaviour
     {
         bossSprite.color = Color.red;
         yield return new WaitForSeconds(0.12f);
-        if (bossSprite != null) bossSprite.color = originalColor;
+        if (bossSprite != null) bossSprite.color = isPhase2Active ? phase2EnrageTint : originalColor;
     }
 
     private IEnumerator DefeatBossRoutine()
@@ -1377,7 +1750,7 @@ public class BossController : MonoBehaviour
             bool isFinalBlast = (i == bursts - 1);
             Vector2 randomOffset = isFinalBlast
                 ? Vector2.zero
-                : new Vector2(Random.Range(-1.1f, 1.1f), Random.Range(-1.1f, 1.1f));
+                : new Vector2(UnityEngine.Random.Range(-1.1f, 1.1f), UnityEngine.Random.Range(-1.1f, 1.1f));
 
             Vector3 blastPos = baseBossPos + (Vector3)randomOffset;
             SpawnExplosionBurstOnBoss(blastPos, isFinalBlast ? 2.6f : 1.45f);
@@ -1391,12 +1764,12 @@ public class BossController : MonoBehaviour
             while (subElapsed < intervalBetweenBursts)
             {
                 subElapsed += Time.deltaTime;
-                transform.position = baseBossPos + new Vector3(Random.Range(-0.18f, 0.18f), Random.Range(-0.18f, 0.18f), 0f);
+                transform.position = baseBossPos + new Vector3(UnityEngine.Random.Range(-0.18f, 0.18f), UnityEngine.Random.Range(-0.18f, 0.18f), 0f);
 
                 if (camTransform != null)
                 {
                     float mag = isFinalBlast ? deathShakeMagnitude : deathShakeMagnitude * 0.55f;
-                    camTransform.position = originalCamPos + new Vector3(Random.Range(-1f, 1f) * mag, Random.Range(-1f, 1f) * mag, 0f);
+                    camTransform.position = originalCamPos + new Vector3(UnityEngine.Random.Range(-1f, 1f) * mag, UnityEngine.Random.Range(-1f, 1f) * mag, 0f);
                 }
                 yield return null;
             }
@@ -1421,9 +1794,28 @@ public class BossController : MonoBehaviour
             defeatInst.release();
         }
 
+        if (isStageBossEncounter && LevelSessionState.IsStageMode)
+        {
+            LevelSessionState.MarkCurrentStageCleared();
+
+            if (resultPanelDelay > 0f)
+            {
+                yield return new WaitForSecondsRealtime(resultPanelDelay);
+            }
+
+            ShowStageResultLikeLostPanel();
+            Destroy(gameObject);
+            yield break;
+        }
+
         if (GameFlowManager.Instance != null)
         {
             GameFlowManager.Instance.RestoreCommonBGM();
+        }
+
+        if (EndlessStageBossPool.Instance != null)
+        {
+            EndlessStageBossPool.Instance.RestoreInitialEndlessBackground();
         }
 
         if (spawner != null)
@@ -1432,6 +1824,58 @@ public class BossController : MonoBehaviour
         }
 
         Destroy(gameObject);
+    }
+
+    private void ShowStageResultLikeLostPanel()
+    {
+        if (GameFlowManager.Instance != null)
+        {
+            BindingFlags flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
+            Type gfmType = GameFlowManager.Instance.GetType();
+            string[] winMethods = { "TriggerWin", "ShowStageResult", "ShowVictoryResult", "OnStageVictory" };
+
+            foreach (string mName in winMethods)
+            {
+                MethodInfo m = gfmType.GetMethod(mName, flags);
+                if (m != null && m.GetParameters().Length == 0)
+                {
+                    m.Invoke(GameFlowManager.Instance, null);
+                    return;
+                }
+            }
+        }
+
+        if (mainHudCanvas == null)
+            mainHudCanvas = ResolveMainHudCanvas();
+
+        if (mainHudCanvas != null)
+        {
+            Transform lostPanelTf = FindChildCaseInsensitive(mainHudCanvas.transform, "GameOverPanel");
+            if (lostPanelTf != null)
+            {
+                GameObject resultPanel = Instantiate(lostPanelTf.gameObject, lostPanelTf.parent);
+                resultPanel.name = "StageResultPanel";
+                resultPanel.SetActive(true);
+                resultPanel.transform.SetAsLastSibling();
+
+                string stageLabel = (activeStageBossData != null && !string.IsNullOrEmpty(activeStageBossData.levelTitle))
+                    ? activeStageBossData.levelTitle.ToUpperInvariant()
+                    : bossDisplayName;
+
+                TextMeshProUGUI[] tmps = resultPanel.GetComponentsInChildren<TextMeshProUGUI>(true);
+                foreach (TextMeshProUGUI t in tmps)
+                {
+                    if (t == null) continue;
+                    string upper = t.text.ToUpperInvariant();
+                    if (upper.Contains("GAME OVER") || upper.Contains("YOU DIED") || upper.Contains("LOSE") || upper.Contains("LOST") || upper.Contains("THUA"))
+                    {
+                        t.text = $"{stageClearTitle}\n<size=65%>{stageLabel}</size>";
+                    }
+                }
+
+                Time.timeScale = 0f;
+            }
+        }
     }
 
     private void SpawnExplosionBurstOnBoss(Vector3 worldPos, float scaleMultiplier)
@@ -1460,7 +1904,10 @@ public class BossController : MonoBehaviour
         }
         if (bossHpText != null)
         {
-            bossHpText.text = $"BOSS #{currentWaveStep + 1} | PARRY: {currentBossHP}/{maxBossHP}";
+            string prefix = isStageBossEncounter && LevelSessionState.CurrentStageData != null
+                ? LevelSessionState.CurrentStageData.levelTitle
+                : $"BOSS #{currentWaveStep + 1}";
+            bossHpText.text = $"{prefix} | PARRY: {currentBossHP}/{maxBossHP}";
         }
     }
 
@@ -1475,7 +1922,6 @@ public class BossController : MonoBehaviour
         StopSiren();
         if (runtimeWarningRoot != null) Destroy(runtimeWarningRoot);
         if (runtimeBossBannerRoot != null) Destroy(runtimeBossBannerRoot);
-        if (Time.timeScale > 0f) Time.timeScale = 1f;
     }
 }
 

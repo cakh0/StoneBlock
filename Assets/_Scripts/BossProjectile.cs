@@ -1,425 +1,309 @@
-using System;
-using System.Collections.Generic;
 using UnityEngine;
-#if ENABLE_INPUT_SYSTEM
-using UnityEngine.InputSystem;
-#endif
 using FMODUnity;
+using FMOD.Studio;
 
 public class BossProjectile : MonoBehaviour
 {
-    private static readonly List<BossProjectile> ActiveProjectiles = new List<BossProjectile>(64);
-    private static Transform cachedPlayerRoot;
-    private static SpriteRenderer[] cachedPlayerBodyRenderers;
-    private static Transform cachedAirLane;
-    private static Transform cachedGroundLane;
-    private static float cachedAirHitZoneRadius = 1.85f;
-    private static float cachedGroundHitZoneRadius = 1.85f;
-    private static float cachedScreenLeftExitX = -12.8f;
-    private static bool sceneRefsCached = false;
-    private static int lastParryFrame = -1;
+    [Header("Cấu hình di chuyển & Parry")]
+    [Tooltip("Hệ số nhân tốc độ khi đạn bị phản ngược về phía Boss")]
+    public float reflectSpeedMultiplier = 1.45f;
+    [Tooltip("Tốc độ tối thiểu khi đạn bay ngược về Boss")]
+    public float minReflectSpeed = 14f;
+    [Tooltip("Bán kính bắt Parry (tự đồng bộ theo greatRange của HitZone nếu tìm thấy)")]
+    public float parryWindowRadius = 1.75f;
+    [Tooltip("Khoảng cách chạm Boss để kích nổ và gây sát thương")]
+    public float bossImpactRadius = 0.85f;
+    [Tooltip("Bật/tắt hiệu ứng vòng sáng & khựng khung hình ngay lúc Parry")]
+    public bool enableParryEffect = false;
 
-    private float speed;
+    private static Transform cachedAirHitZone;
+    private static Transform cachedGroundHitZone;
+    private static float cachedAirParryRadius = -1f;
+    private static float cachedGroundParryRadius = -1f;
+
+    private float moveSpeed;
     private bool isParryable;
-    private bool isAirBullet;
+    private bool isReflected = false;
+    private bool isAirLane;
+    private bool hasResolvedPlayerPass = false;
+
+    private Transform playerTransform;
     private Transform bossTransform;
+    private Transform hitZoneTransform;
     private BossController bossController;
     private KeyCode parryKey;
-    private EventReference parrySfxEvent;
-
-    [Header("Bán kính bắt Parry tính từ tâm HitZone (o)")]
-    [Tooltip("Tự động lấy theo Great Range của HitZone nếu có, hoặc dùng giá trị này")]
-    public float hitZoneParryRadius = 1.85f;
-
-    [Header("Thu gọn vùng va chạm trên Sprite Player (áp dụng cho đạn thường)")]
-    [Range(0.2f, 1.2f)] public float playerHitboxScaleX = 0.72f;
-    [Range(0.2f, 1.2f)] public float playerHitboxScaleY = 0.72f;
-
-    [Header("Cho phép Parry đạn hồng")]
-    public bool allowParry = true;
-
-    private bool isReflected = false;
-    private bool hasResolved = false;
+    private EventReference parryEvent;
     private SpriteRenderer spriteRenderer;
 
-    void OnEnable()
-    {
-        if (!ActiveProjectiles.Contains(this))
-        {
-            ActiveProjectiles.Add(this);
-        }
-    }
-
-    void OnDisable()
-    {
-        ActiveProjectiles.Remove(this);
-    }
-
-    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
     public static void ResetSceneCache()
     {
-        sceneRefsCached = false;
-        cachedPlayerRoot = null;
-        cachedPlayerBodyRenderers = null;
-        cachedAirLane = null;
-        cachedGroundLane = null;
-        ActiveProjectiles.Clear();
+        cachedAirHitZone = null;
+        cachedGroundHitZone = null;
+        cachedAirParryRadius = -1f;
+        cachedGroundParryRadius = -1f;
     }
 
-    private static void CachePlayerBodyRenderers(Transform playerRoot)
+    void Awake()
     {
-        if (playerRoot == null)
-        {
-            cachedPlayerBodyRenderers = null;
-            return;
-        }
-
-        List<SpriteRenderer> bodySrs = new List<SpriteRenderer>(4);
-
-        PlayerAction pa = playerRoot.GetComponentInChildren<PlayerAction>(true);
-        if (pa != null && pa.targetSpriteRenderer != null)
-        {
-            bodySrs.Add(pa.targetSpriteRenderer);
-        }
-
-        SpriteRenderer[] allSrs = playerRoot.GetComponentsInChildren<SpriteRenderer>(true);
-        for (int i = 0; i < allSrs.Length; i++)
-        {
-            SpriteRenderer sr = allSrs[i];
-            if (sr == null || bodySrs.Contains(sr)) continue;
-
-            if (sr.gameObject.name.IndexOf("shadow", StringComparison.OrdinalIgnoreCase) >= 0)
-                continue;
-
-            bodySrs.Add(sr);
-        }
-
-        cachedPlayerBodyRenderers = bodySrs.ToArray();
-    }
-
-    private static void EnsureSceneRefsCached()
-    {
-        if (sceneRefsCached && cachedPlayerRoot != null) return;
-
-        GameObject pObj = GameObject.Find("Player");
-        if (pObj != null)
-        {
-            cachedPlayerRoot = pObj.transform;
-            CachePlayerBodyRenderers(cachedPlayerRoot);
-        }
-
-        GameObject airHz = GameObject.Find("HitZone_Air") ?? GameObject.Find("Air_Spawn");
-        GameObject groundHz = GameObject.Find("HitZone_Ground") ?? GameObject.Find("Ground_Spawn");
-
-        if (airHz == null || groundHz == null)
-        {
-            GameObject hitZoneParent = GameObject.Find("HitZone");
-            if (hitZoneParent != null && hitZoneParent.transform.childCount >= 2)
-            {
-                Transform c0 = hitZoneParent.transform.GetChild(0);
-                Transform c1 = hitZoneParent.transform.GetChild(1);
-                if (c0.position.y >= c1.position.y)
-                {
-                    if (airHz == null) airHz = c0.gameObject;
-                    if (groundHz == null) groundHz = c1.gameObject;
-                }
-                else
-                {
-                    if (airHz == null) airHz = c1.gameObject;
-                    if (groundHz == null) groundHz = c0.gameObject;
-                }
-            }
-        }
-
-        if (airHz != null)
-        {
-            cachedAirLane = airHz.transform;
-            if (airHz.TryGetComponent<HitZone>(out HitZone hz))
-                cachedAirHitZoneRadius = hz.greatRange;
-        }
-
-        if (groundHz != null)
-        {
-            cachedGroundLane = groundHz.transform;
-            if (groundHz.TryGetComponent<HitZone>(out HitZone hz))
-                cachedGroundHitZoneRadius = hz.greatRange;
-        }
-
-        Camera cam = Camera.main;
-        if (cam != null && cam.orthographic)
-        {
-            float halfWidth = cam.orthographicSize * cam.aspect;
-            cachedScreenLeftExitX = Mathf.Min(-12.8f, cam.transform.position.x - halfWidth - 1.5f);
-        }
-        else
-        {
-            cachedScreenLeftExitX = -12.8f;
-        }
-
-        sceneRefsCached = true;
+        spriteRenderer = GetComponentInChildren<SpriteRenderer>();
+        if (spriteRenderer == null)
+            spriteRenderer = gameObject.AddComponent<SpriteRenderer>();
     }
 
     public void Initialize(
-        float moveSpeed,
-        bool canParry,
-        Sprite customSprite,
+        float speed,
+        bool isParry,
+        Sprite bulletSprite,
         Transform player,
         Transform boss,
         BossController controller,
-        KeyCode assignedParryKey,
-        EventReference sfxEvent,
-        bool spawnedOnAirLane = false)
+        KeyCode keyToUse,
+        EventReference parrySfx,
+        bool airLane)
     {
-        EnsureSceneRefsCached();
+        moveSpeed = speed;
+        isParryable = isParry;
+        isReflected = false;
+        hasResolvedPlayerPass = false;
+        isAirLane = airLane;
 
-        if (player != null && cachedPlayerRoot != player)
-        {
-            cachedPlayerRoot = player;
-            CachePlayerBodyRenderers(cachedPlayerRoot);
-        }
-
-        if (TryGetComponent<EnemyMovement>(out EnemyMovement leftoverEnemyMove))
-        {
-            Destroy(leftoverEnemyMove);
-        }
-
-        Collider2D[] cols = GetComponentsInChildren<Collider2D>();
-        for (int i = 0; i < cols.Length; i++)
-        {
-            cols[i].enabled = false;
-        }
-
-        speed = moveSpeed;
-        isParryable = allowParry && canParry;
+        playerTransform = player;
         bossTransform = boss;
         bossController = controller;
-        parryKey = assignedParryKey;
-        parrySfxEvent = sfxEvent;
+        parryKey = keyToUse;
+        parryEvent = parrySfx;
 
-        isReflected = false;
-        hasResolved = false;
+        EnemyMovement legacyMovement = GetComponent<EnemyMovement>();
+        if (legacyMovement != null)
+            legacyMovement.enabled = false;
 
-        if (cachedAirLane != null && cachedGroundLane != null)
+        if (spriteRenderer == null)
+            spriteRenderer = GetComponentInChildren<SpriteRenderer>();
+
+        if (spriteRenderer != null)
         {
-            float distToAir = Mathf.Abs(transform.position.y - cachedAirLane.position.y);
-            float distToGround = Mathf.Abs(transform.position.y - cachedGroundLane.position.y);
-            isAirBullet = distToAir < distToGround;
+            if (bulletSprite != null)
+                spriteRenderer.sprite = bulletSprite;
+
+            spriteRenderer.flipX = false;
+            spriteRenderer.sortingOrder = 15;
+        }
+
+        transform.rotation = Quaternion.identity;
+        ResolveLaneHitZone();
+    }
+
+    private void ResolveLaneHitZone()
+    {
+        if (isAirLane)
+        {
+            if (cachedAirHitZone == null)
+            {
+                GameObject zoneObj = GameObject.Find("HitZone_Air");
+                if (zoneObj != null)
+                {
+                    cachedAirHitZone = zoneObj.transform;
+                    HitZone hz = zoneObj.GetComponent<HitZone>();
+                    cachedAirParryRadius = hz != null ? hz.greatRange : parryWindowRadius;
+                }
+            }
+
+            hitZoneTransform = cachedAirHitZone;
+            if (cachedAirParryRadius > 0f)
+                parryWindowRadius = cachedAirParryRadius;
         }
         else
         {
-            isAirBullet = spawnedOnAirLane;
-        }
-
-        hitZoneParryRadius = isAirBullet ? cachedAirHitZoneRadius : cachedGroundHitZoneRadius;
-
-        spriteRenderer = GetComponentInChildren<SpriteRenderer>();
-        if (spriteRenderer != null)
-        {
-            spriteRenderer.sortingOrder = 15;
-
-            if (customSprite != null)
+            if (cachedGroundHitZone == null)
             {
-                spriteRenderer.sprite = customSprite;
-                spriteRenderer.color = Color.white;
+                GameObject zoneObj = GameObject.Find("HitZone_Ground");
+                if (zoneObj != null)
+                {
+                    cachedGroundHitZone = zoneObj.transform;
+                    HitZone hz = zoneObj.GetComponent<HitZone>();
+                    cachedGroundParryRadius = hz != null ? hz.greatRange : parryWindowRadius;
+                }
             }
-            else
-            {
-                spriteRenderer.color = isParryable
-                    ? new Color(1f, 0.25f, 0.8f, 1f)
-                    : new Color(1f, 0.35f, 0.2f, 1f);
-            }
-        }
 
-        if (isParryable)
-        {
-            transform.localScale *= 1.15f;
+            hitZoneTransform = cachedGroundHitZone;
+            if (cachedGroundParryRadius > 0f)
+                parryWindowRadius = cachedGroundParryRadius;
         }
-    }
-
-    private bool IsParryInputPressed()
-    {
-        if (MobileTouchInput.GetLaneDown(isAirBullet)) return true;
-
-#if ENABLE_INPUT_SYSTEM
-        if (Keyboard.current != null)
-        {
-            if (parryKey == KeyCode.F && Keyboard.current.fKey.wasPressedThisFrame) return true;
-            if (parryKey == KeyCode.J && Keyboard.current.jKey.wasPressedThisFrame) return true;
-        }
-#endif
-#if ENABLE_LEGACY_INPUT_MANAGER
-        if (Input.GetKeyDown(parryKey)) return true;
-#endif
-        return false;
     }
 
     void Update()
     {
-        if (hasResolved) return;
+        if (GameFlowManager.Instance != null && !GameFlowManager.Instance.isPlaying)
+            return;
 
         if (isReflected)
         {
-            HandleReflectedMovement();
+            UpdateReflectedFlight();
             return;
         }
 
-        transform.position += Vector3.left * (speed * Time.deltaTime);
+        transform.position += Vector3.left * (moveSpeed * Time.deltaTime);
+        transform.rotation = Quaternion.identity;
 
-        if (!sceneRefsCached || cachedPlayerRoot == null)
+        bool parryInputPressed = Input.GetKeyDown(parryKey) || MobileTouchInput.GetLaneDown(isAirLane);
+        if (isParryable && parryInputPressed && IsClosestInParryWindow())
         {
-            EnsureSceneRefsCached();
+            ReflectTowardsBoss();
+            return;
         }
 
-        if (cachedPlayerRoot != null)
-        {
-            float hitZoneX = cachedPlayerRoot.position.x + 1.8f;
-            if (cachedAirLane != null && cachedGroundLane != null)
-            {
-                isAirBullet = Mathf.Abs(transform.position.y - cachedAirLane.position.y) <
-                              Mathf.Abs(transform.position.y - cachedGroundLane.position.y);
-                hitZoneX = isAirBullet ? cachedAirLane.position.x : cachedGroundLane.position.x;
-            }
-
-            if (isParryable)
-            {
-                // Đạn Parry: bấm đúng lúc trong vùng HitZone để phản đòn; không bấm trúng thì không trừ HP
-                if (lastParryFrame != Time.frameCount && IsParryInputPressed())
-                {
-                    float distToHitZoneX = Mathf.Abs(transform.position.x - hitZoneX);
-                    if (distToHitZoneX <= hitZoneParryRadius && IsClosestParryableToHitZone(hitZoneX))
-                    {
-                        lastParryFrame = Time.frameCount;
-                        TriggerParry();
-                        return;
-                    }
-                }
-            }
-            else
-            {
-                // Đạn thường: chạm trực tiếp vào Sprite nhân vật -> trừ 1 HP và biến mất ngay
-                if (IsTouchingActivePlayerSprite())
-                {
-                    hasResolved = true;
-                    if (spriteRenderer != null) spriteRenderer.enabled = false;
-                    ApplyDamageToPlayer();
-                    Destroy(gameObject);
-                    return;
-                }
-            }
-        }
-
-        // Bay khuất hẳn khỏi mép trái màn hình 20:9 rồi biến mất
-        if (transform.position.x <= cachedScreenLeftExitX)
-        {
-            hasResolved = true;
-            Destroy(gameObject);
-        }
+        CheckPlayerCollisionOrMiss();
     }
 
-    private bool IsTouchingActivePlayerSprite()
+    private float GetHitZoneX()
     {
-        if (cachedPlayerBodyRenderers == null || cachedPlayerBodyRenderers.Length == 0)
-            return false;
-
-        Vector3 bulletCenter = spriteRenderer != null ? spriteRenderer.bounds.center : transform.position;
-        float bulletHalfX = spriteRenderer != null ? Mathf.Min(0.35f, spriteRenderer.bounds.extents.x * 0.65f) : 0.2f;
-        float bulletHalfY = spriteRenderer != null ? Mathf.Min(0.35f, spriteRenderer.bounds.extents.y * 0.65f) : 0.2f;
-
-        for (int i = 0; i < cachedPlayerBodyRenderers.Length; i++)
-        {
-            SpriteRenderer sr = cachedPlayerBodyRenderers[i];
-            if (sr == null || !sr.enabled || !sr.gameObject.activeInHierarchy) continue;
-
-            Bounds b = sr.bounds;
-            float playerHalfX = Mathf.Max(0.3f, b.extents.x * playerHitboxScaleX);
-            float playerHalfY = Mathf.Max(0.35f, b.extents.y * playerHitboxScaleY);
-
-            if (Mathf.Abs(bulletCenter.x - b.center.x) <= (playerHalfX + bulletHalfX) &&
-                Mathf.Abs(bulletCenter.y - b.center.y) <= (playerHalfY + bulletHalfY))
-            {
-                return true;
-            }
-        }
-
-        return false;
+        if (hitZoneTransform != null) return hitZoneTransform.position.x;
+        if (playerTransform != null) return playerTransform.position.x;
+        return -5.5f;
     }
 
-    private bool IsClosestParryableToHitZone(float hitZoneX)
+    private bool IsClosestInParryWindow()
     {
-        float myDist = Mathf.Abs(transform.position.x - hitZoneX);
+        float zoneX = GetHitZoneX();
+        float myDistX = Mathf.Abs(transform.position.x - zoneX);
+        if (myDistX > parryWindowRadius) return false;
 
-        for (int i = 0; i < ActiveProjectiles.Count; i++)
+        BossProjectile[] allBullets = FindObjectsByType<BossProjectile>(FindObjectsSortMode.None);
+        foreach (BossProjectile other in allBullets)
         {
-            BossProjectile other = ActiveProjectiles[i];
-            if (other == null || other == this) continue;
-            if (other.isReflected || other.hasResolved || !other.isParryable) continue;
-            if (other.isAirBullet != this.isAirBullet) continue;
+            if (other == null || other == this || other.isReflected || !other.isParryable) continue;
+            if (other.isAirLane != isAirLane) continue;
 
-            float otherDist = Mathf.Abs(other.transform.position.x - hitZoneX);
-            if (otherDist < myDist - 0.001f)
-            {
+            float otherDistX = Mathf.Abs(other.transform.position.x - zoneX);
+            if (otherDistX < myDistX)
                 return false;
-            }
         }
+
         return true;
     }
 
-    private void ApplyDamageToPlayer()
+    /// <summary>
+    /// Flip sprite đạn sang phải và phóng thẳng về phía Boss (không tạo effect).
+    /// </summary>
+    public void ReflectTowardsBoss()
     {
-        if (PlayerHealth.Instance != null)
-        {
-            PlayerHealth.Instance.TakeDamage(1);
-        }
-        else if (cachedPlayerRoot != null)
-        {
-            PlayerHealth ph = cachedPlayerRoot.GetComponentInChildren<PlayerHealth>();
-            if (ph != null) ph.TakeDamage(1);
-        }
-    }
-
-    private void TriggerParry()
-    {
+        if (isReflected) return;
         isReflected = true;
 
+        transform.rotation = Quaternion.identity;
         if (spriteRenderer != null)
         {
-            spriteRenderer.color = Color.cyan;
+            spriteRenderer.flipX = !spriteRenderer.flipX;
         }
 
-        if (!parrySfxEvent.IsNull)
-        {
-            float vol = GameFlowManager.Instance != null ? GameFlowManager.Instance.EffectiveGameplaySfxVolume : 1f;
-            GameFlowManager.PlayFmodOneShot(parrySfxEvent, vol);
-        }
+        PlayParrySound();
 
-        if (bossController != null)
+        if (enableParryEffect)
         {
-            bossController.TriggerParryHitstop();
+            if (bossController != null)
+                bossController.TriggerParryHitstop();
+
+            RoarShockwave.Spawn(transform.position, new Color(1f, 0.45f, 0.85f, 0.95f), 4.5f, 0.25f);
         }
     }
 
-    private void HandleReflectedMovement()
+    private void UpdateReflectedFlight()
     {
-        if (bossTransform == null)
+        Vector3 bossTargetPos = GetBossTargetPosition();
+        float returnSpeed = Mathf.Max(moveSpeed * reflectSpeedMultiplier, minReflectSpeed);
+
+        transform.position = Vector3.MoveTowards(
+            transform.position,
+            bossTargetPos,
+            returnSpeed * Time.deltaTime
+        );
+
+        transform.rotation = Quaternion.identity;
+
+        if (Vector2.Distance(transform.position, bossTargetPos) <= bossImpactRadius)
         {
-            hasResolved = true;
-            Destroy(gameObject);
-            return;
+            OnHitBoss(bossTargetPos);
+        }
+    }
+
+    private Vector3 GetBossTargetPosition()
+    {
+        if (bossTransform != null)
+        {
+            if (bossController != null)
+                return bossTransform.TransformPoint(bossController.mouthOffset);
+
+            return bossTransform.position;
         }
 
-        Vector3 dir = (bossTransform.position - transform.position).normalized;
-        float returnSpeed = Mathf.Max(speed * 2.4f, 14f);
-        transform.position += dir * returnSpeed * Time.deltaTime;
-        transform.Rotate(0f, 0f, 720f * Time.deltaTime);
+        return new Vector3(6.2f, transform.position.y, 0f);
+    }
 
-        if (Vector3.Distance(transform.position, bossTransform.position) < 0.9f)
+    private void OnHitBoss(Vector3 impactPos)
+    {
+        if (bossController != null)
         {
-            hasResolved = true;
-            if (bossController != null)
+            bossController.TakeBossDamage(1);
+        }
+
+        RoarShockwave.Spawn(impactPos, new Color(1f, 0.82f, 0.25f, 0.95f), 6.5f, 0.32f);
+        GameObject burstObj = new GameObject("ParryImpactBurst");
+        burstObj.transform.position = impactPos;
+        BossExplosionBurstFX fx = burstObj.AddComponent<BossExplosionBurstFX>();
+        fx.Play(0.75f);
+
+        Destroy(gameObject);
+    }
+
+    private void CheckPlayerCollisionOrMiss()
+    {
+        if (!hasResolvedPlayerPass && playerTransform != null)
+        {
+            float dx = Mathf.Abs(transform.position.x - playerTransform.position.x);
+            float dy = Mathf.Abs(transform.position.y - playerTransform.position.y);
+
+            if (dx <= 0.55f && dy <= 0.75f)
             {
-                bossController.TakeBossDamage(1);
+                hasResolvedPlayerPass = true;
+                playerTransform.gameObject.SendMessage("TakeDamage", 1, SendMessageOptions.DontRequireReceiver);
+                Destroy(gameObject);
+                return;
             }
-            if (spriteRenderer != null) spriteRenderer.enabled = false;
+        }
+
+        if (transform.position.x < -14f)
+        {
+            Destroy(gameObject);
+        }
+    }
+
+    private void PlayParrySound()
+    {
+        if (parryEvent.IsNull) return;
+
+        float vol = GameFlowManager.Instance != null
+            ? GameFlowManager.Instance.EffectiveBossSfxVolume
+            : 1f;
+
+        if (vol <= 0.001f) return;
+
+        EventInstance inst = RuntimeManager.CreateInstance(parryEvent);
+        if (inst.isValid())
+        {
+            inst.setVolume(vol);
+            inst.start();
+            inst.release();
+        }
+    }
+
+    void OnTriggerEnter2D(Collider2D other)
+    {
+        if (isReflected) return;
+
+        if (other.CompareTag("Player"))
+        {
+            hasResolvedPlayerPass = true;
+            other.gameObject.SendMessage("TakeDamage", 1, SendMessageOptions.DontRequireReceiver);
             Destroy(gameObject);
         }
     }

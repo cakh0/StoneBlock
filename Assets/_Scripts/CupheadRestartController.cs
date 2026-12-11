@@ -1,9 +1,6 @@
-using System;
 using System.Collections;
-using System.Reflection;
 using UnityEngine;
 using UnityEngine.UI;
-using UnityEngine.SceneManagement;
 using TMPro;
 using FMODUnity;
 using FMOD.Studio;
@@ -99,7 +96,6 @@ public class CupheadRestartController : MonoBehaviour
             homeBtn.onClick.AddListener(GoToHomeScreen);
         }
 
-        // Nếu không dùng LayoutGroup tự động, đặt 2 nút RESTART (trái) và HOME (phải) cạnh nhau
         if (parent.GetComponent<LayoutGroup>() == null)
         {
             RectTransform restartRect = restartBtn.GetComponent<RectTransform>();
@@ -121,34 +117,32 @@ public class CupheadRestartController : MonoBehaviour
 
     public void RestartStage()
     {
-        LoadCleanScene(SceneManager.GetActiveScene().name);
-    }
-
-    public void GoToHomeScreen()
-    {
-        if (string.IsNullOrWhiteSpace(homeSceneName)) return;
-        LoadCleanScene(homeSceneName);
-    }
-
-    private void LoadCleanScene(string targetSceneName)
-    {
         if (isTransitioning) return;
         isTransitioning = true;
 
-        Time.timeScale = 1f;
-        Time.fixedDeltaTime = 0.02f;
-        AudioListener.pause = false;
-
         if (GameFlowManager.Instance != null)
         {
+            GameFlowManager.Instance.StopAndReleaseEndAudio(true);
             GameFlowManager.Instance.StopBGMImmediate();
         }
         StopAllFmodAudioSafe();
 
-        DestroyAllDontDestroyOnLoadImmediate();
-        ResetProjectStaticState();
+        CupheadLoadingTransition.RestartCurrentScene();
+    }
 
-        SceneManager.LoadScene(targetSceneName, LoadSceneMode.Single);
+    public void GoToHomeScreen()
+    {
+        if (isTransitioning) return;
+        isTransitioning = true;
+
+        if (GameFlowManager.Instance != null)
+        {
+            GameFlowManager.Instance.StopAndReleaseEndAudio(true);
+            GameFlowManager.Instance.StopBGMImmediate();
+        }
+        StopAllFmodAudioSafe();
+
+        CupheadLoadingTransition.LoadHome();
     }
 
     private void StopAllFmodAudioSafe()
@@ -162,70 +156,5 @@ public class CupheadRestartController : MonoBehaviour
             }
         }
         catch { }
-    }
-
-    private void DestroyAllDontDestroyOnLoadImmediate()
-    {
-        GameObject probe = new GameObject("_DdolCleanupProbe");
-        DontDestroyOnLoad(probe);
-        Scene ddolScene = probe.scene;
-        DestroyImmediate(probe);
-
-        if (!ddolScene.IsValid()) return;
-
-        GameObject[] rootObjects = ddolScene.GetRootGameObjects();
-        for (int i = 0; i < rootObjects.Length; i++)
-        {
-            GameObject root = rootObjects[i];
-            if (root == null || root == gameObject) continue;
-
-            root.SetActive(false);
-            DestroyImmediate(root);
-        }
-
-        if (gameObject != null && gameObject.scene.name == "DontDestroyOnLoad")
-        {
-            gameObject.SetActive(false);
-            DestroyImmediate(gameObject);
-        }
-    }
-
-    private void ResetProjectStaticState()
-    {
-        Assembly gameAssembly = typeof(CupheadRestartController).Assembly;
-        BindingFlags staticFlags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static;
-
-        foreach (Type type in gameAssembly.GetTypes())
-        {
-            if (type == null || type.IsEnum || type.IsInterface) continue;
-
-            foreach (FieldInfo field in type.GetFields(staticFlags))
-            {
-                if (field.IsLiteral || field.IsInitOnly) continue;
-
-                Type fType = field.FieldType;
-                string lowerName = field.Name.ToLower();
-
-                if (typeof(UnityEngine.Object).IsAssignableFrom(fType) || typeof(Delegate).IsAssignableFrom(fType))
-                {
-                    field.SetValue(null, null);
-                }
-                else if (fType == typeof(bool) &&
-                         (lowerName.Contains("gameover") || lowerName.Contains("dead") ||
-                          lowerName.Contains("pause") || lowerName.Contains("start") ||
-                          lowerName.Contains("play") || lowerName.Contains("boss") ||
-                          lowerName.Contains("recover") || lowerName.Contains("shown")))
-                {
-                    field.SetValue(null, false);
-                }
-                else if (fType == typeof(int) &&
-                         (lowerName.Contains("score") || lowerName.Contains("combo") ||
-                          lowerName.Contains("wave") || lowerName.Contains("kill") ||
-                          lowerName.Contains("count")))
-                {
-                    field.SetValue(null, 0);
-                }
-            }
-        }
     }
 }

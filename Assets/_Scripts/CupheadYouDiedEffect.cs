@@ -141,9 +141,15 @@ public class CupheadYouDiedEffect : MonoBehaviour
 
     void LateUpdate()
     {
-        if (!interceptGameOverPanel || gameOverPanel == null) return;
+        if (GameFlowManager.Instance != null && GameFlowManager.Instance.IsVictory) return;
+        if (!interceptGameOverPanel) return;
 
-        // Khi GameFlowManager bật GameOverPanel lúc Player chết, tạm ẩn bảng điểm để chiếu "YOU DIED!" trước
+        if (gameOverPanel == null)
+        {
+            ResolveReferences();
+            if (gameOverPanel == null) return;
+        }
+
         if (gameOverPanel.activeSelf && !hasTriggeredForCurrentDeath && !isSequenceRunning)
         {
             hasTriggeredForCurrentDeath = true;
@@ -166,6 +172,7 @@ public class CupheadYouDiedEffect : MonoBehaviour
     public void TriggerYouDied(Vector3 deathWorldPosition)
     {
         if (isSequenceRunning) return;
+        if (GameFlowManager.Instance != null && GameFlowManager.Instance.IsVictory) return;
 
         if (overlayRoot == null)
         {
@@ -203,7 +210,6 @@ public class CupheadYouDiedEffect : MonoBehaviour
             overlayRoot.transform.SetAsLastSibling();
         }
 
-        // Sinh linh hồn bay lên + vòng khói cartoon tại vị trí nhân vật
         GameObject vfxGroup = null;
         SpriteRenderer ghostSr = null;
         List<SmokePuffNode> smokePuffs = new List<SmokePuffNode>();
@@ -213,7 +219,6 @@ public class CupheadYouDiedEffect : MonoBehaviour
             vfxGroup = new GameObject("CupheadDeathGhostAndSmoke");
             vfxGroup.transform.position = deathWorldPos + new Vector3(0f, 0.35f, 0f);
 
-            // Tạo linh hồn nhỏ bay dần lên trời
             GameObject ghostObj = new GameObject("PlayerGhost");
             ghostObj.transform.SetParent(vfxGroup.transform, false);
             ghostObj.transform.localPosition = Vector3.zero;
@@ -224,7 +229,6 @@ public class CupheadYouDiedEffect : MonoBehaviour
             ghostSr.sortingOrder = 40;
             ghostSr.color = new Color(1f, 1f, 1f, 0.92f);
 
-            // Tạo vòng 14 cụm khói tròn bung nở xung quanh linh hồn
             Sprite smokeSpr = GetProceduralSmokeSprite();
             int puffCount = 14;
             for (int i = 0; i < puffCount; i++)
@@ -265,7 +269,6 @@ public class CupheadYouDiedEffect : MonoBehaviour
             float dt = Time.unscaledDeltaTime;
             elapsed += dt;
 
-            // 1. Nền tối dần nhanh lúc đầu
             if (backdropImage != null)
             {
                 float dimT = Mathf.Clamp01(elapsed / 0.25f);
@@ -275,7 +278,6 @@ public class CupheadYouDiedEffect : MonoBehaviour
                 backdropImage.color = bgCol;
             }
 
-            // 2. Chữ "YOU DIED!" đập mạnh & nhún kiểu Rubber Hose
             if (bannerRect != null && bannerCanvasGroup != null)
             {
                 if (elapsed <= slamDuration)
@@ -297,7 +299,6 @@ public class CupheadYouDiedEffect : MonoBehaviour
                 }
                 else
                 {
-                    // Rung nhẹ kiểu vẽ tay 24fps
                     float wobbleAngle = Mathf.Sin(elapsed * 18f) * 0.85f;
                     float pulseScale = 1f + Mathf.Sin(elapsed * 9f) * 0.015f;
                     bannerRect.localScale = new Vector3(pulseScale, pulseScale, 1f);
@@ -315,7 +316,6 @@ public class CupheadYouDiedEffect : MonoBehaviour
                 }
             }
 
-            // 3. Linh hồn bay lên & vòng khói tan dần
             if (ghostSr != null)
             {
                 ghostSr.transform.localPosition += Vector3.up * (ghostFloatSpeed * dt);
@@ -353,7 +353,11 @@ public class CupheadYouDiedEffect : MonoBehaviour
 
         isSequenceRunning = false;
 
-        // Mở bảng GameOverPanel hiển thị điểm số và nút Restart
+        if (GameFlowManager.Instance != null && GameFlowManager.Instance.IsVictory)
+        {
+            yield break;
+        }
+
         if (gameOverPanel != null)
         {
             gameOverPanel.SetActive(true);
@@ -387,12 +391,10 @@ public class CupheadYouDiedEffect : MonoBehaviour
         rootRect.offsetMin = Vector2.zero;
         rootRect.offsetMax = Vector2.zero;
 
-        // Lớp nền tối mờ phía sau chữ
         backdropImage = overlayRoot.AddComponent<Image>();
         backdropImage.color = new Color(0.04f, 0.03f, 0.02f, 0f);
         backdropImage.raycastTarget = false;
 
-        // Chữ khổng lồ "YOU DIED!" ở chính giữa màn hình
         GameObject textObj = new GameObject("YouDiedBannerText");
         textObj.transform.SetParent(overlayRoot.transform, false);
         bannerRect = textObj.AddComponent<RectTransform>();
@@ -416,7 +418,6 @@ public class CupheadYouDiedEffect : MonoBehaviour
         bannerLabel.color = textFillColor;
         bannerLabel.raycastTarget = false;
 
-        // Viền đen đậm + bóng đổ mềm đặc trưng chữ tiêu đề Cuphead
         Outline outline = textObj.AddComponent<Outline>();
         outline.effectColor = textOutlineColor;
         outline.effectDistance = new Vector2(6f, -6f);
@@ -473,7 +474,6 @@ public class CupheadYouDiedEffect : MonoBehaviour
 
                 Color pxCol = isBorder ? inkCol : bodyCol;
 
-                // Vẽ trái tim nhỏ ở ngực linh hồn
                 float hx = (x - w * 0.5f) / 11f;
                 float hy = (y - h * 0.48f) / 11f;
                 float heartEq = Mathf.Pow(hx * hx + hy * hy - 1f, 3f) - hx * hx * hy * hy * hy;
@@ -482,7 +482,6 @@ public class CupheadYouDiedEffect : MonoBehaviour
                     pxCol = heartEq >= -0.35f ? inkCol : heartCol;
                 }
 
-                // Vẽ 2 mắt nhắm buồn
                 float eyeY = (y - h * 0.66f);
                 float leftEyeX = (x - w * 0.41f);
                 float rightEyeX = (x - w * 0.59f);

@@ -176,7 +176,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_Sprite: {fileID: 3351086938090654041, guid: e83caef59903c1e4c931678d9b223f58, type: 3}
+  m_Sprite: {fileID: 6032751691971959910, guid: 68ee233a7ef615a4796267d252965941, type: 3}
   m_Type: 0
   m_PreserveAspect: 0
   m_FillCenter: 1
@@ -254,7 +254,7 @@ MonoBehaviour:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 258988527}
-  m_Enabled: 1
+  m_Enabled: 0
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: fe87c0e1cc204ed48ad3b37840f39efc, type: 3}
   m_Name: 
@@ -543,7 +543,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_text: GOJIRA
+  m_text: EGGJIRA
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 8f586378b4e144a9851e7b34d9b748ee, type: 2}
   m_sharedMaterial: {fileID: 2180264, guid: 8f586378b4e144a9851e7b34d9b748ee, type: 2}
@@ -570,8 +570,8 @@ MonoBehaviour:
   m_faceColor:
     serializedVersion: 2
     rgba: 4294967295
-  m_fontSize: 300
-  m_fontSizeBase: 300
+  m_fontSize: 250
+  m_fontSizeBase: 250
   m_fontWeight: 400
   m_enableAutoSizing: 0
   m_fontSizeMin: 18
@@ -683,7 +683,7 @@ MonoBehaviour:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 693766523}
-  m_Enabled: 1
+  m_Enabled: 0
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: fe87c0e1cc204ed48ad3b37840f39efc, type: 3}
   m_Name: 
@@ -1178,6 +1178,8 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::CupheadSettingsUI
   pauseButton: {fileID: 603195502}
+  gameplaySceneName: MainGameplay
+  mainSceneName: MainScene
   togglePauseKey: 27
   customVintageFont: {fileID: 11400000, guid: 8f586378b4e144a9851e7b34d9b748ee, type: 2}
   pauseGameWhenOpen: 1
@@ -1204,15 +1206,31 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::HomeScreenController
   gameplayScene: {fileID: 102900000, guid: 8c9cfa26abfee488c85f1582747f6a02, type: 3}
+  mainMenuScene: {fileID: 102900000, guid: dbcceb565827e3c43926d8f066a145b0, type: 3}
+  titleHomeScene: {fileID: 102900000, guid: 7b92a320b7e188f4db1e96171c244849, type: 3}
   gameplaySceneName: MainGameplay
   gameplayScenePath: Assets/Scenes/MainGameplay.unity
+  mainMenuSceneName: MainScene
+  mainMenuScenePath: Assets/Scenes/MainScene.unity
+  titleHomeSceneName: HomeScene
+  titleHomeScenePath: Assets/Scenes/HomeScene.unity
+  stageLevels:
+  - {fileID: 11400000, guid: 98f81c8ac66c8894a894561289778a4a, type: 2}
+  - {fileID: 11400000, guid: 4fe2215432b3be64caa2bcc6d5511046, type: 2}
+  - {fileID: 11400000, guid: 55df7e99c8de53d468aa4bccf670a1f4, type: 2}
+  - {fileID: 11400000, guid: 66ce08b51b6c8014a9015fbb275515c0, type: 2}
+  - {fileID: 11400000, guid: d38851f28e6e1054eb56c4882b77ed46, type: 2}
+  - {fileID: 11400000, guid: 6e6e1b598ab454f48bb430e9d1ab4b6e, type: 2}
+  - {fileID: 11400000, guid: 769c9cb0b3194ae4fa79e91af17fee4d, type: 2}
+  showCupheadStageAndBoosterBar: 1
+  unlockAllStagesForTesting: 1
   homeBgmEvent:
     Guid:
       Data1: -169703342
       Data2: 1123746366
       Data3: -1395279707
       Data4: 1775273814
-    Path: event:/SFX_Win_Loss
+    Path: event:/SFX_Win_Lost
   homeBgmVolume: 1
   syncWithSavedBgmVolume: 1
   tapAnywhereToStart: 1
@@ -1282,10 +1300,13 @@ MonoBehaviour:
   gameplaySceneAsset: {fileID: 102900000, guid: 8c9cfa26abfee488c85f1582747f6a02, type: 3}
   gameplaySceneName: MainGameplay
   gameplayScenePath: Assets/Scenes/MainGameplay.unity
+  mainSceneAsset: {fileID: 102900000, guid: dbcceb565827e3c43926d8f066a145b0, type: 3}
+  mainSceneName: MainScene
+  mainScenePath: Assets/Scenes/MainScene.unity
   homeSceneAsset: {fileID: 102900000, guid: 7b92a320b7e188f4db1e96171c244849, type: 3}
   homeSceneName: HomeScene
   homeScenePath: Assets/Scenes/HomeScene.unity
-  customCharacterSprite: {fileID: 6255908685046270912, guid: e81c9c8182e7b6c4aa1bbc50dfcd737d, type: 3}
+  customCharacterSprite: {fileID: -6106790227615076709, guid: 406296713f8b0ca47a43f913244562e4, type: 3}
   customAnimationFrames: []
   animationFps: 12
   customCharacterPrefab: {fileID: 0}
@@ -1297,6 +1318,7 @@ MonoBehaviour:
   showLoadingText: 0
   loadingLabelText: NOW LOADING...
   autoHookHomeButtonsInGameplay: 1
+  homeButtonRoutesToMainScreen: 1
 --- !u!1 &2056973704
 GameObject:
   m_ObjectHideFlags: 0

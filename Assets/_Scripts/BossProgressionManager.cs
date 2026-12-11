@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Reflection;
 using UnityEngine;
 using UnityEngine.UI;
@@ -13,7 +14,7 @@ public class BossProgressionManager : MonoBehaviour
     [Range(1, 30)] public int comboStepPerBoss = 10;
     [Range(10, 60)] public int maxComboToSpawnBoss = 60;
 
-    [Tooltip("Số quái tối thiểu cần đánh sau khi hạ 1 Boss trước khi Boss kế tiếp xuất hiện (tránh gọi trùng ngay lập tức khi đang giữ 60 combo)")]
+    [Tooltip("Số quái tối thiểu cần đánh sau khi hạ 1 Boss trước khi Boss kế tiếp xuất hiện")]
     [Range(1, 20)] public int minKillsCooldownAfterBoss = 5;
 
     [Header("2. Hàm phát triển Boss - Số lần Parry để diệt")]
@@ -30,7 +31,6 @@ public class BossProgressionManager : MonoBehaviour
     public TextMeshProUGUI bossComboGoalText;
     public string goalFormat = "BOSS IN: {0}/{1} COMBO";
 
-    // Trạng thái runtime của lượt chơi hiện tại
     public int BossEncounterIndex { get; private set; } = 1;
     public int CurrentRequiredCombo { get; private set; }
     public int CurrentRequiredParries { get; private set; }
@@ -40,7 +40,6 @@ public class BossProgressionManager : MonoBehaviour
     private BossController trackedBoss;
     private BossController lastScaledBoss;
 
-    // Cache Reflection & UI để không tạo rác bộ nhớ (GC) mỗi frame trên Mobile
     private ScoreManager cachedScoreManager;
     private PropertyInfo cachedComboProp;
     private FieldInfo cachedComboField;
@@ -65,6 +64,14 @@ public class BossProgressionManager : MonoBehaviour
     void Start()
     {
         CacheScoreManagerReflection();
+        ApplyStageEnvironmentIfSelected();
+        StartCoroutine(ReapplyStageEnvironmentNextFrame());
+    }
+
+    private IEnumerator ReapplyStageEnvironmentNextFrame()
+    {
+        yield return null;
+        ApplyStageEnvironmentIfSelected();
     }
 
     void Update()
@@ -73,11 +80,33 @@ public class BossProgressionManager : MonoBehaviour
         UpdateGoalHudText();
     }
 
-    /// <summary>
-    /// Tính toán lại ngưỡng Combo gọi Boss (tối đa 60) và số lần Parry diệt Boss cho lần xuất hiện kế tiếp.
-    /// </summary>
+    private void ApplyStageEnvironmentIfSelected()
+    {
+        if (!LevelSessionState.IsStageMode || LevelSessionState.CurrentStageData == null)
+            return;
+
+        BossData stageData = LevelSessionState.CurrentStageData;
+        Sprite bgToApply = stageData.GetEffectiveBackground(IsBossAlive);
+        if (bgToApply != null)
+        {
+            LevelSessionState.ApplyStageBackground(bgToApply);
+        }
+
+        if (!stageData.levelBgmEvent.IsNull && GameFlowManager.Instance != null)
+        {
+            GameFlowManager.Instance.SwitchToBossBGM(stageData.levelBgmEvent);
+        }
+    }
+
     public void RecalculateNextBossRequirements()
     {
+        if (LevelSessionState.IsStageMode && LevelSessionState.CurrentStageData != null)
+        {
+            CurrentRequiredCombo = Mathf.Clamp(baseComboToSpawnBoss, 5, 60);
+            CurrentRequiredParries = Mathf.Max(1, LevelSessionState.CurrentStageData.maxHP);
+            return;
+        }
+
         int cappedMaxCombo = Mathf.Clamp(maxComboToSpawnBoss, 1, 60);
         int rawCombo = baseComboToSpawnBoss + (BossEncounterIndex - 1) * comboStepPerBoss;
         CurrentRequiredCombo = Mathf.Clamp(rawCombo, 1, cappedMaxCombo);
@@ -87,9 +116,6 @@ public class BossProgressionManager : MonoBehaviour
         CurrentRequiredParries = Mathf.Clamp(rawParries, 1, cappedMaxParries);
     }
 
-    /// <summary>
-    /// Kiểm tra điều kiện đủ Combo để Spawner gọi Boss xuất hiện.
-    /// </summary>
     public bool CanSummonBossNow()
     {
         if (IsBossAlive) return false;
@@ -99,9 +125,6 @@ public class BossProgressionManager : MonoBehaviour
         return liveCombo >= CurrentRequiredCombo;
     }
 
-    /// <summary>
-    /// Gọi mỗi khi hạ 1 quái thường (từ Spawner.RegisterEnemyKill).
-    /// </summary>
     public void NotifyMinionKilled()
     {
         if (!IsBossAlive)
@@ -110,9 +133,6 @@ public class BossProgressionManager : MonoBehaviour
         }
     }
 
-    /// <summary>
-    /// Áp dụng chỉ số phát triển (số lần Parry = HP Boss, tốc độ đạn) ngay khi Boss xuất hiện.
-    /// </summary>
     public void OnBossSpawned(BossController boss)
     {
         if (boss == null) return;
@@ -123,13 +143,17 @@ public class BossProgressionManager : MonoBehaviour
         if (lastScaledBoss == boss) return;
         lastScaledBoss = boss;
 
+        if (LevelSessionState.IsStageMode && LevelSessionState.CurrentStageData != null)
+        {
+            boss.ApplyBossData(LevelSessionState.CurrentStageData);
+            RecalculateNextBossRequirements();
+            return;
+        }
+
         RecalculateNextBossRequirements();
         ApplyScalingToBossController(boss, CurrentRequiredParries);
     }
 
-    /// <summary>
-    /// Gọi khi Boss bị tiêu diệt để nâng bậc Boss tiếp theo.
-    /// </summary>
     public void OnBossDefeated()
     {
         if (!IsBossAlive && trackedBoss == null) return;
@@ -167,7 +191,6 @@ public class BossProgressionManager : MonoBehaviour
             return;
         }
 
-        // Chỉ quét tìm Boss mỗi 0.25s nếu chưa có Boss được gán, tránh quét Scene 60 lần/giây
         if (Time.time < nextBossScanTime) return;
         nextBossScanTime = Time.time + 0.25f;
 
@@ -299,7 +322,6 @@ public class BossProgressionManager : MonoBehaviour
 
         int curCombo = Mathf.Min(GetCurrentPlayerCombo(), CurrentRequiredCombo);
 
-        // Chỉ cập nhật UI Text khi giá trị thực sự thay đổi để tránh tạo chuỗi mới mỗi frame
         if (curCombo == lastHudCombo &&
             CurrentRequiredCombo == lastHudRequiredCombo &&
             IsBossAlive == lastHudBossAlive &&
@@ -317,7 +339,10 @@ public class BossProgressionManager : MonoBehaviour
 
         if (IsBossAlive)
         {
-            bossComboGoalText.text = $"BOSS #{BossEncounterIndex} - PARRY: {CurrentRequiredParries}x";
+            string label = LevelSessionState.IsStageMode && LevelSessionState.CurrentStageData != null
+                ? LevelSessionState.CurrentStageData.levelTitle
+                : $"BOSS #{BossEncounterIndex}";
+            bossComboGoalText.text = $"{label} - PARRY: {CurrentRequiredParries}x";
         }
         else
         {

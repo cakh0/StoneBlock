@@ -11,7 +11,7 @@ public class CupheadLoadingTransition : MonoBehaviour, ISerializationCallbackRec
 {
     public static CupheadLoadingTransition Instance { get; private set; }
 
-    [Header("1. Kéo thả Scene Gameplay & Home vào đây")]
+    [Header("1. Kéo thả Scene Gameplay, Main Screen & Home vào đây")]
 #if UNITY_EDITOR
     [Tooltip("Kéo trực tiếp file Scene MainGameplay vào đây")]
     public UnityEditor.SceneAsset gameplaySceneAsset;
@@ -20,7 +20,14 @@ public class CupheadLoadingTransition : MonoBehaviour, ISerializationCallbackRec
     [SerializeField, HideInInspector] private string gameplayScenePath = "";
 
 #if UNITY_EDITOR
-    [Tooltip("Kéo trực tiếp file Scene HomeScene vào đây (dùng khi bấm nút Home trong trận)")]
+    [Tooltip("Kéo trực tiếp file Scene MainScene (màn START / chọn Stage & Booster) vào đây")]
+    public UnityEditor.SceneAsset mainSceneAsset;
+#endif
+    public string mainSceneName = "MainScene";
+    [SerializeField, HideInInspector] private string mainScenePath = "";
+
+#if UNITY_EDITOR
+    [Tooltip("Kéo trực tiếp file Scene HomeScene (màn hình tiêu đề mở đầu) vào đây")]
     public UnityEditor.SceneAsset homeSceneAsset;
 #endif
     public string homeSceneName = "HomeScene";
@@ -55,9 +62,15 @@ public class CupheadLoadingTransition : MonoBehaviour, ISerializationCallbackRec
     [Header("4. Tự động bắt nút Home trong MainGameplay")]
     [Tooltip("Tự động gắn màn hình Loading cho mọi nút bấm Home khi đang trong trận")]
     public bool autoHookHomeButtonsInGameplay = true;
+    [Tooltip("Tick chọn để nút Home trong trận đấu quay về MainScene (màn chọn Stage). Bỏ tick để quay về HomeScene.")]
+    public bool homeButtonRoutesToMainScreen = true;
 
-    public string ConfiguredGameplaySceneName => gameplaySceneName;
+    public string ConfiguredGameplaySceneName => string.IsNullOrEmpty(gameplaySceneName) ? "MainGameplay" : gameplaySceneName;
     public string ConfiguredGameplayScenePath => gameplayScenePath;
+    public string ConfiguredMainSceneName => string.IsNullOrEmpty(mainSceneName) ? "MainScene" : mainSceneName;
+    public string ConfiguredMainScenePath => mainScenePath;
+    public string ConfiguredHomeSceneName => string.IsNullOrEmpty(homeSceneName) ? "HomeScene" : homeSceneName;
+    public string ConfiguredHomeScenePath => homeScenePath;
 
     private bool isTransitioning = false;
     private float hookScanTimer = 0f;
@@ -91,6 +104,11 @@ public class CupheadLoadingTransition : MonoBehaviour, ISerializationCallbackRec
             gameplaySceneName = gameplaySceneAsset.name;
             gameplayScenePath = UnityEditor.AssetDatabase.GetAssetPath(gameplaySceneAsset);
         }
+        if (mainSceneAsset != null)
+        {
+            mainSceneName = mainSceneAsset.name;
+            mainScenePath = UnityEditor.AssetDatabase.GetAssetPath(mainSceneAsset);
+        }
         if (homeSceneAsset != null)
         {
             homeSceneName = homeSceneAsset.name;
@@ -109,6 +127,12 @@ public class CupheadLoadingTransition : MonoBehaviour, ISerializationCallbackRec
             gameplaySceneName = gameplaySceneAsset.name;
             gameplayScenePath = UnityEditor.AssetDatabase.GetAssetPath(gameplaySceneAsset);
             EnsureSceneInBuildSettings(gameplayScenePath);
+        }
+        if (mainSceneAsset != null)
+        {
+            mainSceneName = mainSceneAsset.name;
+            mainScenePath = UnityEditor.AssetDatabase.GetAssetPath(mainSceneAsset);
+            EnsureSceneInBuildSettings(mainScenePath);
         }
         if (homeSceneAsset != null)
         {
@@ -145,7 +169,8 @@ public class CupheadLoadingTransition : MonoBehaviour, ISerializationCallbackRec
     {
         if (Instance != null && Instance != this)
         {
-            if (Instance.customCharacterSprite == null && customCharacterSprite != null)
+            if ((Instance.customCharacterSprite == null && customCharacterSprite != null) ||
+                (string.IsNullOrEmpty(Instance.mainScenePath) && !string.IsNullOrEmpty(mainScenePath)))
             {
                 Instance.CopyConfigFrom(this);
             }
@@ -171,10 +196,13 @@ public class CupheadLoadingTransition : MonoBehaviour, ISerializationCallbackRec
     {
 #if UNITY_EDITOR
         gameplaySceneAsset = src.gameplaySceneAsset;
+        mainSceneAsset = src.mainSceneAsset;
         homeSceneAsset = src.homeSceneAsset;
 #endif
         gameplaySceneName = src.gameplaySceneName;
         gameplayScenePath = src.gameplayScenePath;
+        mainSceneName = src.mainSceneName;
+        mainScenePath = src.mainScenePath;
         homeSceneName = src.homeSceneName;
         homeScenePath = src.homeScenePath;
         customCharacterSprite = src.customCharacterSprite;
@@ -189,6 +217,7 @@ public class CupheadLoadingTransition : MonoBehaviour, ISerializationCallbackRec
         showLoadingText = src.showLoadingText;
         loadingLabelText = src.loadingLabelText;
         autoHookHomeButtonsInGameplay = src.autoHookHomeButtonsInGameplay;
+        homeButtonRoutesToMainScreen = src.homeButtonRoutesToMainScreen;
     }
 
     void OnEnable()
@@ -206,7 +235,7 @@ public class CupheadLoadingTransition : MonoBehaviour, ISerializationCallbackRec
         BossProjectile.ResetSceneCache();
         wasPausedLastFrame = false;
 
-        if (autoHookHomeButtonsInGameplay && !IsHomeScene(scene.name))
+        if (autoHookHomeButtonsInGameplay && IsGameplayScene(scene.name))
         {
             HookAllHomeButtonsInActiveScene();
         }
@@ -216,7 +245,6 @@ public class CupheadLoadingTransition : MonoBehaviour, ISerializationCallbackRec
     {
         if (isTransitioning || !autoHookHomeButtonsInGameplay) return;
 
-        // Không quét nút UI khi game đang chạy bình thường để giữ ổn định 60 FPS
         bool isPaused = Time.timeScale <= 0.01f;
         if (!isPaused)
         {
@@ -228,7 +256,7 @@ public class CupheadLoadingTransition : MonoBehaviour, ISerializationCallbackRec
         {
             wasPausedLastFrame = true;
             hookScanTimer = 0f;
-            if (!IsHomeScene(SceneManager.GetActiveScene().name))
+            if (IsGameplayScene(SceneManager.GetActiveScene().name))
             {
                 HookAllHomeButtonsInActiveScene();
             }
@@ -239,18 +267,17 @@ public class CupheadLoadingTransition : MonoBehaviour, ISerializationCallbackRec
         if (hookScanTimer >= 0.75f)
         {
             hookScanTimer = 0f;
-            if (!IsHomeScene(SceneManager.GetActiveScene().name))
+            if (IsGameplayScene(SceneManager.GetActiveScene().name))
             {
                 HookAllHomeButtonsInActiveScene();
             }
         }
     }
 
-    private bool IsHomeScene(string sceneName)
+    private bool IsGameplayScene(string sceneName)
     {
         if (string.IsNullOrEmpty(sceneName)) return false;
-        string targetHome = !string.IsNullOrEmpty(homeSceneName) ? homeSceneName : "HomeScene";
-        return string.Equals(sceneName, targetHome, StringComparison.OrdinalIgnoreCase);
+        return string.Equals(sceneName, ConfiguredGameplaySceneName, StringComparison.OrdinalIgnoreCase);
     }
 
     private void HookAllHomeButtonsInActiveScene()
@@ -267,8 +294,8 @@ public class CupheadLoadingTransition : MonoBehaviour, ISerializationCallbackRec
                 {
                     btn.gameObject.AddComponent<CupheadHomeButtonProxy>();
                 }
-                btn.onClick.RemoveListener(LoadHomeScene);
-                btn.onClick.AddListener(LoadHomeScene);
+                btn.onClick.RemoveListener(ReturnFromGameplayToMenu);
+                btn.onClick.AddListener(ReturnFromGameplayToMenu);
             }
         }
     }
@@ -308,12 +335,42 @@ public class CupheadLoadingTransition : MonoBehaviour, ISerializationCallbackRec
 
         string resolvedName = !string.IsNullOrEmpty(targetSceneName)
             ? targetSceneName
-            : Instance.gameplaySceneName;
-        string resolvedPath = !string.IsNullOrEmpty(targetScenePath)
-            ? targetScenePath
-            : Instance.gameplayScenePath;
+            : Instance.ConfiguredGameplaySceneName;
+        string resolvedPath = targetScenePath;
+
+        if (string.IsNullOrEmpty(resolvedPath))
+        {
+            if (string.Equals(resolvedName, Instance.ConfiguredGameplaySceneName, StringComparison.OrdinalIgnoreCase))
+                resolvedPath = Instance.gameplayScenePath;
+            else if (string.Equals(resolvedName, Instance.ConfiguredMainSceneName, StringComparison.OrdinalIgnoreCase))
+                resolvedPath = Instance.mainScenePath;
+            else if (string.Equals(resolvedName, Instance.ConfiguredHomeSceneName, StringComparison.OrdinalIgnoreCase))
+                resolvedPath = Instance.homeScenePath;
+        }
 
         Instance.BeginTransition(resolvedName, resolvedPath, startGameplayFlowAfterLoad);
+    }
+
+    public static void RestartCurrentScene()
+    {
+        if (Instance == null)
+        {
+            GameObject host = new GameObject("CupheadLoadingTransition_Host");
+            host.AddComponent<CupheadLoadingTransition>();
+        }
+
+        Instance.ReloadCurrentGameplayScene();
+    }
+
+    public static void LoadMain()
+    {
+        if (Instance == null)
+        {
+            GameObject host = new GameObject("CupheadLoadingTransition_Host");
+            host.AddComponent<CupheadLoadingTransition>();
+        }
+
+        Instance.LoadMainScene();
     }
 
     public static void LoadHome()
@@ -327,16 +384,46 @@ public class CupheadLoadingTransition : MonoBehaviour, ISerializationCallbackRec
         Instance.LoadHomeScene();
     }
 
+    public static void LoadFromGameplayHomeButton()
+    {
+        if (Instance == null)
+        {
+            GameObject host = new GameObject("CupheadLoadingTransition_Host");
+            host.AddComponent<CupheadLoadingTransition>();
+        }
+
+        Instance.ReturnFromGameplayToMenu();
+    }
+
     public void LoadGameplayScene()
     {
-        string target = !string.IsNullOrEmpty(gameplaySceneName) ? gameplaySceneName : "MainGameplay";
-        BeginTransition(target, gameplayScenePath, true);
+        BeginTransition(ConfiguredGameplaySceneName, gameplayScenePath, true);
+    }
+
+    public void LoadMainScene()
+    {
+        BeginTransition(ConfiguredMainSceneName, mainScenePath, false);
     }
 
     public void LoadHomeScene()
     {
-        string targetHome = !string.IsNullOrEmpty(homeSceneName) ? homeSceneName : "HomeScene";
-        BeginTransition(targetHome, homeScenePath, false);
+        BeginTransition(ConfiguredHomeSceneName, homeScenePath, false);
+    }
+
+    public void ReturnFromGameplayToMenu()
+    {
+        if (homeButtonRoutesToMainScreen)
+            LoadMainScene();
+        else
+            LoadHomeScene();
+    }
+
+    public void ReloadCurrentGameplayScene()
+    {
+        Scene activeScene = SceneManager.GetActiveScene();
+        string targetName = !string.IsNullOrEmpty(activeScene.name) ? activeScene.name : ConfiguredGameplaySceneName;
+        string targetPath = !string.IsNullOrEmpty(activeScene.path) ? activeScene.path : gameplayScenePath;
+        BeginTransition(targetName, targetPath, true);
     }
 
     public void BeginTransition(string targetSceneName, string targetScenePath, bool startGameplayFlowAfterLoad)
@@ -344,19 +431,27 @@ public class CupheadLoadingTransition : MonoBehaviour, ISerializationCallbackRec
         if (isTransitioning) return;
         isTransitioning = true;
 
+        if (string.IsNullOrEmpty(targetScenePath))
+        {
+            if (string.Equals(targetSceneName, ConfiguredGameplaySceneName, StringComparison.OrdinalIgnoreCase))
+                targetScenePath = gameplayScenePath;
+            else if (string.Equals(targetSceneName, ConfiguredMainSceneName, StringComparison.OrdinalIgnoreCase))
+                targetScenePath = mainScenePath;
+            else if (string.Equals(targetSceneName, ConfiguredHomeSceneName, StringComparison.OrdinalIgnoreCase))
+                targetScenePath = homeScenePath;
+        }
+
         Time.timeScale = 1f;
         Time.fixedDeltaTime = 0.02f;
         AudioListener.pause = false;
 
         if (GameFlowManager.Instance != null)
         {
+            GameFlowManager.Instance.StopAndReleaseEndAudio(true);
             GameFlowManager.Instance.StopBGMImmediate();
         }
 
-        if (!startGameplayFlowAfterLoad)
-        {
-            DestroyGameplayPersistentObjects();
-        }
+        DestroyGameplayPersistentObjects();
 
         BuildOrRebuildOverlay();
         StartCoroutine(TransitionRoutine(targetSceneName, targetScenePath, startGameplayFlowAfterLoad));
@@ -369,8 +464,12 @@ public class CupheadLoadingTransition : MonoBehaviour, ISerializationCallbackRec
         {
             if (flows[i] != null)
             {
+                flows[i].StopAndReleaseEndAudio(true);
                 flows[i].StopBGMImmediate();
-                Destroy(flows[i].transform.root.gameObject);
+                if (flows[i].transform.root.gameObject != gameObject)
+                {
+                    Destroy(flows[i].transform.root.gameObject);
+                }
             }
         }
 
@@ -379,12 +478,16 @@ public class CupheadLoadingTransition : MonoBehaviour, ISerializationCallbackRec
         {
             if (spawners[i] != null)
             {
-                Destroy(spawners[i].transform.root.gameObject);
+                spawners[i].StopSpawning();
+                if (spawners[i].transform.root.gameObject != gameObject)
+                {
+                    Destroy(spawners[i].transform.root.gameObject);
+                }
             }
         }
 
         GameObject staleGm = GameObject.Find("GameManager");
-        if (staleGm != null)
+        if (staleGm != null && staleGm != gameObject)
         {
             Destroy(staleGm);
         }
@@ -393,7 +496,7 @@ public class CupheadLoadingTransition : MonoBehaviour, ISerializationCallbackRec
         for (int i = 0; i < allCanvases.Length; i++)
         {
             Canvas c = allCanvases[i];
-            if (c == null) continue;
+            if (c == null || c.transform.root.gameObject == gameObject) continue;
             string rootName = c.transform.root.name.ToLower();
             if (rootName.Contains("cupheadsettings") || rootName.Contains("gamemanager"))
             {
@@ -647,7 +750,7 @@ public class CupheadLoadingTransition : MonoBehaviour, ISerializationCallbackRec
         }
         else
         {
-            EnsureHomeScreenInteractive();
+            EnsureMenuScreenInteractive();
             yield return null;
         }
 
@@ -673,7 +776,7 @@ public class CupheadLoadingTransition : MonoBehaviour, ISerializationCallbackRec
         isTransitioning = false;
     }
 
-    private void EnsureHomeScreenInteractive()
+    private void EnsureMenuScreenInteractive()
     {
         Time.timeScale = 1f;
         Time.fixedDeltaTime = 0.02f;
@@ -698,18 +801,24 @@ public class CupheadLoadingTransition : MonoBehaviour, ISerializationCallbackRec
             }
         }
 
+        string activeScene = SceneManager.GetActiveScene().name;
+        bool isMainScreen = string.Equals(activeScene, ConfiguredMainSceneName, StringComparison.OrdinalIgnoreCase);
+
         HomeScreenController homeCtrl = FindFirstObjectByType<HomeScreenController>(FindObjectsInactive.Include);
-        if (homeCtrl == null)
+        if (homeCtrl != null)
+        {
+            homeCtrl.gameObject.SetActive(true);
+            homeCtrl.enabled = true;
+            homeCtrl.ResetInteractionState();
+        }
+        else if (!isMainScreen)
         {
             GameObject fallbackHome = new GameObject("HomeManager_Fallback");
             homeCtrl = fallbackHome.AddComponent<HomeScreenController>();
             homeCtrl.SetFallbackGameplayTarget(gameplaySceneName, gameplayScenePath);
             homeCtrl.useLoadingScreen = true;
+            homeCtrl.ResetInteractionState();
         }
-
-        homeCtrl.gameObject.SetActive(true);
-        homeCtrl.enabled = true;
-        homeCtrl.ResetInteractionState();
     }
 
     private void EnsureGameplayInitialized()
@@ -828,6 +937,6 @@ public class CupheadHomeButtonProxy : MonoBehaviour, IPointerDownHandler, IPoint
 
     private void TriggerHomeLoading()
     {
-        CupheadLoadingTransition.LoadHome();
+        CupheadLoadingTransition.LoadFromGameplayHomeButton();
     }
 }

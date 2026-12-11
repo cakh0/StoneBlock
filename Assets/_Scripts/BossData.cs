@@ -1,15 +1,39 @@
+using System;
+using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.UI;
 using FMODUnity;
+
+public enum BossMoveStyle
+{
+    ClassicStaticX,
+    CupheadDynamic,
+    HoverFigureEight,
+    AggressiveLunge
+}
+
+public enum CupheadBoosterType
+{
+    None = 0,
+    ExtraHeart = 1,
+    SmokeBomb = 2,
+    ParryShield = 3,
+    CoffeeCharge = 4
+}
 
 [CreateAssetMenu(fileName = "Level_01_Boss", menuName = "EatItBeatIt/Level & Boss Data")]
 public class BossData : ScriptableObject
 {
     [Header("1. Thiết lập Màn chơi (Level Environment)")]
+    public int stageNumber = 1;
     public string levelTitle = "STAGE 1: CANDYLAND";
-    public Sprite levelBackground;             // Hình nền riêng của Level này
-    public EventReference levelBgmEvent;       // Nhạc nền FMOD riêng của Level này
-    public float enemySpawnInterval = 1.1f;    // Tốc độ sinh quái thường ở Level này
-    public float timeBeforeBoss = 25f;         // Thời gian đánh quái trước khi Boss màn này ra
+    [Tooltip("Hình nền của màn chơi ngay khi vào trận")]
+    public Sprite levelBackground;
+    [Tooltip("Hình nền riêng khi Boss xuất hiện (để trống nếu dùng chung Level Background)")]
+    public Sprite bossFightBackground;
+    public EventReference levelBgmEvent;
+    public float enemySpawnInterval = 1.1f;
+    public float timeBeforeBoss = 20f;
 
     [Header("2. Nhận diện & Ngoại hình Boss của Level")]
     public string bossName = "KING PIGZILLA";
@@ -19,14 +43,291 @@ public class BossData : ScriptableObject
     public Vector2 mouthOffset = new Vector2(-0.9f, 0.35f);
     public Color shockwaveColor = new Color(1f, 0.88f, 0.35f, 0.95f);
 
-    [Header("3. Chỉ số chiến đấu của Boss")]
-    public int maxHP = 6;
-    public float fireInterval = 1.25f;
+    [Header("3. Di chuyển & Phase kiểu Cuphead")]
+    public bool flyableBoss = false;
+    public BossMoveStyle moveStyle = BossMoveStyle.CupheadDynamic;
+    [Range(0.5f, 2.5f)] public float moveSpeedMultiplier = 1.0f;
+    public bool enablePhase2Enrage = true;
+    public Color phase2EnrageTint = new Color(1f, 0.45f, 0.35f, 1f);
+
+    [Header("4. Nhịp điệu bài nhạc kiểu Muse Dash (Dễ -> Khó theo Stage)")]
+    [Tooltip("Tốc độ nhịp BPM của bài nhạc màn này (80 BPM = chậm rãi, 170+ BPM = nhanh)")]
+    [Range(60f, 220f)] public float songBpm = 110f;
+    [Tooltip("Tỉ lệ nốt bay trên cao (làn Air - phím F)")]
+    [Range(0.1f, 0.85f)] public float airNoteRatio = 0.42f;
+    [Tooltip("Tỉ lệ ra nốt kép cả 2 làn trên & dưới cùng lúc (F + J)")]
+    [Range(0f, 0.6f)] public float doubleNoteChance = 0.12f;
+    [Tooltip("Tỉ lệ ra chuỗi nốt liên hoàn dồn dập theo phách nhạc")]
+    [Range(0f, 0.8f)] public float streamBurstChance = 0.25f;
+    [Tooltip("Tự động tăng nhẹ độ khó theo Stage Number (vẫn tôn trọng mức Song BPM bạn đã đặt)")]
+    public bool autoScaleDifficultyByStage = true;
+
+    [Header("5. Chỉ số chiến đấu của Boss")]
+    public int maxHP = 12;
+    public float fireInterval = 1.1f;
     public float bulletSpeed = 9.5f;
     [Range(0.1f, 0.8f)] public float parryChance = 0.35f;
 
-    [Header("4. Đạn & Tiếng gầm riêng của Boss")]
+    [Header("6. Đạn & Tiếng gầm riêng của Boss")]
     public Sprite normalBulletSprite;
     public Sprite parryBulletSprite;
+    [Tooltip("Hệ số phóng to/thu nhỏ đạn riêng cho màn này (1 = mặc định, 0.5 = nhỏ một nửa, 2 = to gấp đôi)")]
+    [Range(0.1f, 4f)] public float bulletScaleMultiplier = 1.0f;
+    [Tooltip("Kích thước chuẩn (World Units) của viên đạn trên màn này (để 0 nếu dùng theo BossController)")]
+    public float customBulletWorldSize = 0f;
     public EventReference customRoarEvent;
+
+    public Sprite GetEffectiveBackground(bool isBossPhase)
+    {
+        if (isBossPhase && bossFightBackground != null)
+            return bossFightBackground;
+        return levelBackground;
+    }
+
+    public float GetDifficultyFactor()
+    {
+        return Mathf.Clamp01((Mathf.Max(1, stageNumber) - 1) / 6f);
+    }
+
+    public float GetEffectiveBpm()
+    {
+        float baseBpm = Mathf.Clamp(songBpm, 60f, 220f);
+        if (!autoScaleDifficultyByStage) return baseBpm;
+
+        // Tăng tối đa +20% theo Stage dựa trên chính BPM bạn cấu hình (không ép 80 BPM lên 115 BPM)
+        float diff = GetDifficultyFactor();
+        return Mathf.Clamp(baseBpm * Mathf.Lerp(1.0f, 1.20f, diff), 60f, 220f);
+    }
+
+    public float GetEffectiveBeatInterval(bool isPhase2)
+    {
+        float bpm = GetEffectiveBpm();
+        float oneBeatSeconds = 60f / bpm;
+
+        // 80 BPM -> oneBeat = 0.75s -> giãn cách bắn ~ 1.28s (vừa phải, dễ đọc)
+        // 160 BPM -> oneBeat = 0.375s -> giãn cách bắn ~ 0.52s (nhanh, dồn dập)
+        float diff = GetDifficultyFactor();
+        float beatsPerShot = autoScaleDifficultyByStage
+            ? Mathf.Lerp(1.70f, 1.15f, diff)
+            : 1.50f;
+
+        float bpmInterval = oneBeatSeconds * beatsPerShot;
+        float interval = autoScaleDifficultyByStage
+            ? bpmInterval
+            : Mathf.Max(0.35f, (bpmInterval + fireInterval) * 0.5f);
+
+        if (isPhase2) interval *= 0.85f;
+        return Mathf.Clamp(interval, 0.36f, 2.2f);
+    }
+
+    public float GetEffectiveBulletSpeed(bool isPhase2)
+    {
+        float diff = GetDifficultyFactor();
+        float stageBonus = autoScaleDifficultyByStage ? Mathf.Lerp(0f, 2.2f, diff) : 0f;
+        float spd = Mathf.Max(4f, bulletSpeed + stageBonus);
+        return isPhase2 ? spd * 1.12f : spd;
+    }
+
+    public float GetEffectiveDoubleNoteChance(bool isPhase2)
+    {
+        float diff = GetDifficultyFactor();
+        float baseChance = autoScaleDifficultyByStage
+            ? Mathf.Clamp01(doubleNoteChance + Mathf.Lerp(0f, 0.18f, diff))
+            : doubleNoteChance;
+        return isPhase2 ? Mathf.Clamp01(baseChance + 0.08f) : baseChance;
+    }
+}
+
+public static class LevelSessionState
+{
+    private const string UnlockedStageKey = "Cuphead_UnlockedStageIndex";
+    private const string SelectedStageKey = "Cuphead_SelectedStageIndex";
+    private const string EndlessModeKey = "Cuphead_IsEndlessMode";
+    private const string EquippedBoosterKey = "Cuphead_EquippedBooster";
+
+    public static List<BossData> RegisteredStages { get; private set; } = new List<BossData>();
+
+    public static bool IsStageMode
+    {
+        get => RegisteredStages.Count > 0 && PlayerPrefs.GetInt(EndlessModeKey, 0) == 0;
+        set => PlayerPrefs.SetInt(EndlessModeKey, value ? 0 : 1);
+    }
+
+    public static int SelectedStageIndex
+    {
+        get => Mathf.Max(0, PlayerPrefs.GetInt(SelectedStageKey, 0));
+        set => PlayerPrefs.SetInt(SelectedStageKey, Mathf.Max(0, value));
+    }
+
+    public static int HighestUnlockedStageIndex
+    {
+        get => Mathf.Max(0, PlayerPrefs.GetInt(UnlockedStageKey, 0));
+        set
+        {
+            int current = PlayerPrefs.GetInt(UnlockedStageKey, 0);
+            if (value > current)
+            {
+                PlayerPrefs.SetInt(UnlockedStageKey, value);
+                PlayerPrefs.Save();
+            }
+        }
+    }
+
+    public static CupheadBoosterType EquippedBooster
+    {
+        get => (CupheadBoosterType)Mathf.Clamp(PlayerPrefs.GetInt(EquippedBoosterKey, 0), 0, 4);
+        set
+        {
+            PlayerPrefs.SetInt(EquippedBoosterKey, (int)value);
+            PlayerPrefs.Save();
+        }
+    }
+
+    public static BossData CurrentStageData
+    {
+        get
+        {
+            if (!IsStageMode || RegisteredStages == null || RegisteredStages.Count == 0)
+                return null;
+
+            int idx = Mathf.Clamp(SelectedStageIndex, 0, RegisteredStages.Count - 1);
+            return RegisteredStages[idx];
+        }
+    }
+
+    public static void RegisterStages(List<BossData> stages)
+    {
+        RegisteredStages.Clear();
+        if (stages == null) return;
+
+        for (int i = 0; i < stages.Count; i++)
+        {
+            if (stages[i] != null)
+            {
+                RegisteredStages.Add(stages[i]);
+            }
+        }
+
+        if (RegisteredStages.Count > 0 && !PlayerPrefs.HasKey(EndlessModeKey))
+        {
+            IsStageMode = true;
+        }
+    }
+
+    public static bool IsStageUnlocked(int index, bool overrideUnlockAll = false)
+    {
+        if (overrideUnlockAll) return true;
+        return index <= HighestUnlockedStageIndex;
+    }
+
+    public static void MarkCurrentStageCleared()
+    {
+        if (!IsStageMode) return;
+
+        int nextIndex = SelectedStageIndex + 1;
+        HighestUnlockedStageIndex = nextIndex;
+
+        if (nextIndex < RegisteredStages.Count)
+        {
+            SelectedStageIndex = nextIndex;
+        }
+        PlayerPrefs.Save();
+    }
+
+    public static string GetBoosterDisplayName(CupheadBoosterType booster)
+    {
+        switch (booster)
+        {
+            case CupheadBoosterType.ExtraHeart:
+                return "EXTRA HEART (+1 HP)";
+            case CupheadBoosterType.SmokeBomb:
+                return "SMOKE BOMB (DODGE)";
+            case CupheadBoosterType.ParryShield:
+                return "PARRY SHIELD (BLOCK)";
+            case CupheadBoosterType.CoffeeCharge:
+                return "COFFEE (FAST SUPER)";
+            default:
+                return "NONE";
+        }
+    }
+
+    public static void ApplyStageBackground(Sprite targetSprite)
+    {
+        if (targetSprite == null) return;
+
+        Transform[] allTransforms = UnityEngine.Object.FindObjectsByType<Transform>(
+            FindObjectsInactive.Include,
+            FindObjectsSortMode.None
+        );
+
+        for (int i = 0; i < allTransforms.Length; i++)
+        {
+            Transform tr = allTransforms[i];
+            if (tr == null) continue;
+
+            string objName = tr.name;
+            if (objName.IndexOf("bgm", StringComparison.OrdinalIgnoreCase) >= 0)
+                continue;
+
+            bool isBgContainer =
+                string.Equals(objName, "BG", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(objName, "Background", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(objName, "BG_Stage", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(objName, "StageBG", StringComparison.OrdinalIgnoreCase);
+
+            if (!isBgContainer) continue;
+
+            Image[] uiImages = tr.GetComponentsInChildren<Image>(true);
+            for (int j = 0; j < uiImages.Length; j++)
+            {
+                if (uiImages[j] != null)
+                {
+                    uiImages[j].sprite = targetSprite;
+                    uiImages[j].enabled = true;
+                }
+            }
+
+            RawImage[] rawImages = tr.GetComponentsInChildren<RawImage>(true);
+            for (int j = 0; j < rawImages.Length; j++)
+            {
+                if (rawImages[j] != null && targetSprite.texture != null)
+                {
+                    rawImages[j].texture = targetSprite.texture;
+                    rawImages[j].enabled = true;
+                }
+            }
+
+            SpriteRenderer[] renderers = tr.GetComponentsInChildren<SpriteRenderer>(true);
+            for (int j = 0; j < renderers.Length; j++)
+            {
+                if (renderers[j] != null)
+                {
+                    renderers[j].sprite = targetSprite;
+                    renderers[j].enabled = true;
+                }
+            }
+        }
+
+        Image[] allImages = UnityEngine.Object.FindObjectsByType<Image>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+        for (int i = 0; i < allImages.Length; i++)
+        {
+            Image img = allImages[i];
+            if (img != null && img.sprite != null &&
+                img.sprite.name.StartsWith("BG_", StringComparison.OrdinalIgnoreCase))
+            {
+                img.sprite = targetSprite;
+            }
+        }
+
+        SpriteRenderer[] allSrs = UnityEngine.Object.FindObjectsByType<SpriteRenderer>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+        for (int i = 0; i < allSrs.Length; i++)
+        {
+            SpriteRenderer sr = allSrs[i];
+            if (sr != null && sr.sprite != null &&
+                sr.sprite.name.StartsWith("BG_", StringComparison.OrdinalIgnoreCase))
+            {
+                sr.sprite = targetSprite;
+            }
+        }
+    }
 }

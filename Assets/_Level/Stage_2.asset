@@ -1,0 +1,58 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 0a902663be0729548882be1327625315, type: 3}
+  m_Name: Stage_2
+  m_EditorClassIdentifier: Assembly-CSharp::BossData
+  stageNumber: 2
+  levelTitle: EGGJIRA VS. EGGBIO
+  levelBackground: {fileID: -1400305350949662778, guid: 8944c3a71a4029446a6e90792feff45b, type: 3}
+  bossFightBackground: {fileID: 0}
+  levelBgmEvent:
+    Guid:
+      Data1: -10505779
+      Data2: 1286803831
+      Data3: 389803910
+      Data4: -1660707996
+    Path: event:/BGM_Stage_2
+  enemySpawnInterval: 1.02
+  timeBeforeBoss: 24
+  bossName: EGGBIO
+  threatTitle: 'THREAT LEVEL: KAIJU'
+  bossSprite: {fileID: 1080520560708825768, guid: f5e7cc7d590a7064fbfe53c54cf4c8cc, type: 3}
+  spriteScale: {x: 0.15, y: 0.15, z: 0.15}
+  mouthOffset: {x: -0.9, y: 0.35}
+  shockwaveColor: {r: 0.14159843, g: 0.6981132, b: 0.14159843, a: 0.95}
+  flyableBoss: 0
+  moveStyle: 3
+  moveSpeedMultiplier: 1.05
+  enablePhase2Enrage: 1
+  phase2EnrageTint: {r: 0.735849, g: 0.19784619, b: 0.24416137, a: 1}
+  songBpm: 126
+  airNoteRatio: 0.35
+  doubleNoteChance: 0.1
+  streamBurstChance: 0.22
+  autoScaleDifficultyByStage: 1
+  maxHP: 50
+  fireInterval: 1.08
+  bulletSpeed: 9.5
+  parryChance: 0.26
+  normalBulletSprite: {fileID: 1310650698365911964, guid: bef9cd056669ad044868a002e57247c9, type: 3}
+  parryBulletSprite: {fileID: 4077692864831092891, guid: 6fd8985f90d7fe1469c6a9cc66afe760, type: 3}
+  bulletScaleMultiplier: 1.5
+  customBulletWorldSize: 0
+  customRoarEvent:
+    Guid:
+      Data1: -1477106201
+      Data2: 1200542724
+      Data3: 356119220
+      Data4: -390563538
+    Path: event:/SFX_EggBio

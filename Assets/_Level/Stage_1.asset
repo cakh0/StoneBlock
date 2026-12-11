@@ -1,0 +1,58 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 0a902663be0729548882be1327625315, type: 3}
+  m_Name: Stage_1
+  m_EditorClassIdentifier: Assembly-CSharp::BossData
+  stageNumber: 1
+  levelTitle: RETURN OF EGGJIRA
+  levelBackground: {fileID: -1631799041775106112, guid: 15cd80504f2fa424aa3c401bdb34c2b2, type: 3}
+  bossFightBackground: {fileID: 0}
+  levelBgmEvent:
+    Guid:
+      Data1: 801445535
+      Data2: 1211078788
+      Data3: -1990040672
+      Data4: 896194239
+    Path: event:/BGM_Stage_1
+  enemySpawnInterval: 1.15
+  timeBeforeBoss: 22
+  bossName: EGGJIRA
+  threatTitle: 'THREAT LEVEL: KAIJU'
+  bossSprite: {fileID: -6106790227615076709, guid: 7222efb37cf05e64d98a80ee2f337767, type: 3}
+  spriteScale: {x: -0.15, y: 0.15, z: 0.15}
+  mouthOffset: {x: -0.9, y: 0.35}
+  shockwaveColor: {r: 0.21960784, g: 0.7137255, b: 1, a: 0.95}
+  flyableBoss: 0
+  moveStyle: 0
+  moveSpeedMultiplier: 1
+  enablePhase2Enrage: 1
+  phase2EnrageTint: {r: 0.018467424, g: 0.5025553, b: 0.7830189, a: 1}
+  songBpm: 118
+  airNoteRatio: 0.35
+  doubleNoteChance: 0.05
+  streamBurstChance: 0.15
+  autoScaleDifficultyByStage: 1
+  maxHP: 50
+  fireInterval: 1.25
+  bulletSpeed: 8.5
+  parryChance: 0.28
+  normalBulletSprite: {fileID: -8319482125507827352, guid: 865a45c5ed5aa264db823fef97c1e1c7, type: 3}
+  parryBulletSprite: {fileID: -6229188977758728120, guid: e177a0a90786e224380b5df8bd4ce6dd, type: 3}
+  bulletScaleMultiplier: 1.5
+  customBulletWorldSize: 0
+  customRoarEvent:
+    Guid:
+      Data1: 2129564908
+      Data2: 1212053861
+      Data3: 877526163
+      Data4: -1898509728
+    Path: event:/SFX_Eggjira

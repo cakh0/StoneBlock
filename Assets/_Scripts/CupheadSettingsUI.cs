@@ -1,4 +1,6 @@
+using System;
 using System.Collections.Generic;
+using System.Reflection;
 using UnityEngine;
 using UnityEngine.UI;
 using UnityEngine.EventSystems;
@@ -9,8 +11,17 @@ using FMOD.Studio;
 
 public class CupheadSettingsUI : MonoBehaviour
 {
+    // Giữ lại 2 hằng số cũ để tương thích với CupheadYouDiedEffect.cs và các script khác
     public const string BGM_PREF_KEY = "Settings_BGM_Volume";
     public const string SFX_PREF_KEY = "Settings_SFX_Volume";
+
+    public const string MASTER_PREF_KEY = "Settings_Master_Volume";
+    public const string COMMON_BGM_PREF_KEY = "Settings_Common_BGM_Volume";
+    public const string BOSS_BGM_PREF_KEY = "Settings_Boss_BGM_Volume";
+    public const string HIT_SFX_PREF_KEY = "Settings_Hit_SFX_Volume";
+    public const string GAMEPLAY_SFX_PREF_KEY = "Settings_Gameplay_SFX_Volume";
+    public const string BOSS_SFX_PREF_KEY = "Settings_Boss_SFX_Volume";
+    public const string UI_END_PREF_KEY = "Settings_UI_End_Volume";
     public const string SHADOW_PREF_KEY = "Settings_Character_Shadow";
 
     private enum MenuPage
@@ -21,9 +32,20 @@ public class CupheadSettingsUI : MonoBehaviour
         Controls
     }
 
+    private class AudioSliderRow
+    {
+        public Slider slider;
+        public TextMeshProUGUI titleLabel;
+        public Image handleImage;
+    }
+
     [Header("Nút Pause trên UI Canvas")]
     [Tooltip("Kéo Button Pause trong Canvas chính vào đây (tự tìm theo tên Pause nếu để trống)")]
     public Button pauseButton;
+
+    [Header("Điều hướng Scene (Dòng RESTART & HOME chỉ hiện trong MainGameplay)")]
+    public string gameplaySceneName = "MainGameplay";
+    public string mainSceneName = "MainScene";
 
     [Header("Phím mở/đóng & Font chữ")]
     public KeyCode togglePauseKey = KeyCode.Escape;
@@ -51,37 +73,32 @@ public class CupheadSettingsUI : MonoBehaviour
     private GameObject overlayRoot;
     private Canvas overlayCanvas;
     private GraphicRaycaster overlayRaycaster;
+    private RectTransform shadowRect;
+    private RectTransform cardRect;
 
     private GameObject mainPageContainer;
     private GameObject audioPageContainer;
     private GameObject visualPageContainer;
     private GameObject controlsPageContainer;
 
-    private readonly List<TextMeshProUGUI> mainMenuLabels = new List<TextMeshProUGUI>(5);
+    private readonly List<TextMeshProUGUI> mainMenuLabels = new List<TextMeshProUGUI>(6);
+    private readonly List<string> activeMainMenuItems = new List<string>(6);
+    private readonly List<AudioSliderRow> audioRows = new List<AudioSliderRow>(7);
     private int selectedMainIndex = 0;
     private int selectedAudioRow = 0;
     private MenuPage currentPage = MenuPage.Main;
     private bool isOpen = false;
 
-    private Slider bgmSlider;
-    private Slider sfxSlider;
-    private TextMeshProUGUI bgmTitleLabel;
-    private TextMeshProUGUI sfxTitleLabel;
-    private TextMeshProUGUI bgmValueLabel;
-    private TextMeshProUGUI sfxValueLabel;
     private TextMeshProUGUI shadowToggleLabel;
 
-    private float bgmVolume = 1f;
-    private float sfxVolume = 1f;
+    private float masterVolume = 1f;
+    private float commonBgmVolume = 1f;
+    private float bossBgmVolume = 1f;
+    private float hitSfxVolume = 0.47f;
+    private float gameplaySfxVolume = 0.48f;
+    private float bossSfxVolume = 0.48f;
+    private float uiEndVolume = 1f;
     private bool shadowsEnabled = true;
-
-    private bool hasCapturedBaseVolumes = false;
-    private float baseCommonBgm = 1f;
-    private float baseBossBgm = 1f;
-    private float baseHitSfx = 1f;
-    private float baseGameplaySfx = 1f;
-    private float baseBossSfx = 1f;
-    private float baseUiEndSfx = 1f;
 
     private bool hasCachedVcas = false;
     private VCA cachedBgmVca;
@@ -89,11 +106,34 @@ public class CupheadSettingsUI : MonoBehaviour
 
     private static Sprite paperCardSprite;
     private static Sprite borderFrameSprite;
+    private static Sprite dashedTrackSprite;
+
+    void OnEnable()
+    {
+        SceneManager.sceneLoaded += OnSceneLoaded;
+    }
+
+    void OnDisable()
+    {
+        SceneManager.sceneLoaded -= OnSceneLoaded;
+    }
+
+    private void OnSceneLoaded(Scene scene, LoadSceneMode mode)
+    {
+        LoadAudioPreferences();
+        if (overlayRoot != null)
+        {
+            BuildVintageSettingsUI();
+            BindCanvasPauseButton();
+            ApplyAudioSettings();
+            ApplyShadowSetting();
+            CloseSettings(false);
+        }
+    }
 
     void Start()
     {
-        bgmVolume = PlayerPrefs.GetFloat(BGM_PREF_KEY, 1f);
-        sfxVolume = PlayerPrefs.GetFloat(SFX_PREF_KEY, 1f);
+        LoadAudioPreferences();
         shadowsEnabled = PlayerPrefs.GetInt(SHADOW_PREF_KEY, 1) == 1;
 
         BuildVintageSettingsUI();
@@ -101,6 +141,46 @@ public class CupheadSettingsUI : MonoBehaviour
         ApplyAudioSettings();
         ApplyShadowSetting();
         CloseSettings(false);
+    }
+
+    private void LoadAudioPreferences()
+    {
+        GameFlowManager gfm = GameFlowManager.Instance;
+
+        float defaultMaster = gfm != null ? gfm.masterVolume : 1f;
+        float defaultCommonBgm = gfm != null ? gfm.commonBgmVolume : 1f;
+        float defaultBossBgm = gfm != null ? gfm.bossBgmVolume : 1f;
+        float defaultHitSfx = gfm != null ? gfm.hitSfxVolume : 0.47f;
+        float defaultGameplaySfx = gfm != null ? gfm.gameplaySfxVolume : 0.48f;
+        float defaultBossSfx = gfm != null ? gfm.bossSfxVolume : 0.48f;
+        float defaultUiEnd = gfm != null ? gfm.uiEndVolume : 1f;
+
+        masterVolume = PlayerPrefs.HasKey(MASTER_PREF_KEY) ? PlayerPrefs.GetFloat(MASTER_PREF_KEY) : defaultMaster;
+        commonBgmVolume = PlayerPrefs.HasKey(COMMON_BGM_PREF_KEY) ? PlayerPrefs.GetFloat(COMMON_BGM_PREF_KEY) : defaultCommonBgm;
+        bossBgmVolume = PlayerPrefs.HasKey(BOSS_BGM_PREF_KEY) ? PlayerPrefs.GetFloat(BOSS_BGM_PREF_KEY) : defaultBossBgm;
+        hitSfxVolume = PlayerPrefs.HasKey(HIT_SFX_PREF_KEY) ? PlayerPrefs.GetFloat(HIT_SFX_PREF_KEY) : defaultHitSfx;
+        gameplaySfxVolume = PlayerPrefs.HasKey(GAMEPLAY_SFX_PREF_KEY) ? PlayerPrefs.GetFloat(GAMEPLAY_SFX_PREF_KEY) : defaultGameplaySfx;
+        bossSfxVolume = PlayerPrefs.HasKey(BOSS_SFX_PREF_KEY) ? PlayerPrefs.GetFloat(BOSS_SFX_PREF_KEY) : defaultBossSfx;
+        uiEndVolume = PlayerPrefs.HasKey(UI_END_PREF_KEY) ? PlayerPrefs.GetFloat(UI_END_PREF_KEY) : defaultUiEnd;
+    }
+
+    private bool IsInMainGameplayScene()
+    {
+        string activeScene = SceneManager.GetActiveScene().name;
+        if (string.IsNullOrEmpty(activeScene)) return false;
+
+        string configuredGameplay = !string.IsNullOrEmpty(gameplaySceneName) ? gameplaySceneName : "MainGameplay";
+        if (string.Equals(activeScene, configuredGameplay, StringComparison.OrdinalIgnoreCase))
+            return true;
+
+        if (CupheadLoadingTransition.Instance != null &&
+            !string.IsNullOrEmpty(CupheadLoadingTransition.Instance.ConfiguredGameplaySceneName) &&
+            string.Equals(activeScene, CupheadLoadingTransition.Instance.ConfiguredGameplaySceneName, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        return false;
     }
 
     [ContextMenu("Tạo sẵn UI trong Scene để xem trước")]
@@ -141,6 +221,8 @@ public class CupheadSettingsUI : MonoBehaviour
             Canvas c = allCanvases[i];
             if (c == null || !c.isRootCanvas) continue;
             if (c.gameObject.name == "CupheadFilmOverlayCanvas") continue;
+            if (c.gameObject.name == "CupheadLoadingOverlayCanvas") continue;
+            if (c.gameObject.name == "CupheadStageBoosterCanvas") continue;
 
             int score = 0;
             if (IsChildOfNamedObject(c.transform, "BG")) score -= 100;
@@ -165,7 +247,7 @@ public class CupheadSettingsUI : MonoBehaviour
         Transform current = target.parent;
         while (current != null)
         {
-            if (string.Equals(current.name, ancestorName, System.StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(current.name, ancestorName, StringComparison.OrdinalIgnoreCase))
                 return true;
             current = current.parent;
         }
@@ -179,7 +261,7 @@ public class CupheadSettingsUI : MonoBehaviour
         for (int i = 0; i < children.Length; i++)
         {
             Transform child = children[i];
-            if (child != parent && string.Equals(child.name, targetName, System.StringComparison.OrdinalIgnoreCase))
+            if (child != parent && string.Equals(child.name, targetName, StringComparison.OrdinalIgnoreCase))
                 return child;
         }
         return null;
@@ -212,6 +294,8 @@ public class CupheadSettingsUI : MonoBehaviour
     {
         if (Input.GetKeyDown(togglePauseKey))
         {
+            if (HomeScreenController.IsStageBoosterSelectionOpen) return;
+
             if (!isOpen)
             {
                 OpenSettings();
@@ -265,10 +349,16 @@ public class CupheadSettingsUI : MonoBehaviour
 
     private void HandleAudioPageKeyboard()
     {
-        if (Input.GetKeyDown(KeyCode.UpArrow) || Input.GetKeyDown(KeyCode.W) ||
-            Input.GetKeyDown(KeyCode.DownArrow) || Input.GetKeyDown(KeyCode.S))
+        if (audioRows.Count == 0) return;
+
+        if (Input.GetKeyDown(KeyCode.UpArrow) || Input.GetKeyDown(KeyCode.W))
         {
-            selectedAudioRow = 1 - selectedAudioRow;
+            selectedAudioRow = (selectedAudioRow - 1 + audioRows.Count) % audioRows.Count;
+            RefreshAudioRowHighlight();
+        }
+        else if (Input.GetKeyDown(KeyCode.DownArrow) || Input.GetKeyDown(KeyCode.S))
+        {
+            selectedAudioRow = (selectedAudioRow + 1) % audioRows.Count;
             RefreshAudioRowHighlight();
         }
         else if (Input.GetKeyDown(KeyCode.LeftArrow) || Input.GetKeyDown(KeyCode.A))
@@ -287,18 +377,24 @@ public class CupheadSettingsUI : MonoBehaviour
 
     private void AdjustSelectedSlider(float delta)
     {
-        if (selectedAudioRow == 0 && bgmSlider != null)
-            bgmSlider.value = Mathf.Clamp01(bgmSlider.value + delta);
-        else if (selectedAudioRow == 1 && sfxSlider != null)
-            sfxSlider.value = Mathf.Clamp01(sfxSlider.value + delta);
+        if (selectedAudioRow < 0 || selectedAudioRow >= audioRows.Count) return;
+        Slider activeSlider = audioRows[selectedAudioRow].slider;
+        if (activeSlider != null)
+        {
+            activeSlider.value = Mathf.Clamp01(activeSlider.value + delta);
+        }
     }
 
     private void RefreshAudioRowHighlight()
     {
-        if (bgmTitleLabel != null)
-            bgmTitleLabel.color = (selectedAudioRow == 0) ? selectedItemColor : normalItemColor;
-        if (sfxTitleLabel != null)
-            sfxTitleLabel.color = (selectedAudioRow == 1) ? selectedItemColor : normalItemColor;
+        for (int i = 0; i < audioRows.Count; i++)
+        {
+            bool isSelected = (i == selectedAudioRow);
+            if (audioRows[i].titleLabel != null)
+                audioRows[i].titleLabel.color = isSelected ? selectedItemColor : normalItemColor;
+            if (audioRows[i].handleImage != null)
+                audioRows[i].handleImage.color = isSelected ? selectedItemColor : cardBorderColor;
+        }
     }
 
     public void ToggleSettings()
@@ -309,7 +405,21 @@ public class CupheadSettingsUI : MonoBehaviour
 
     public void OpenSettings()
     {
-        if (overlayRoot == null) BuildVintageSettingsUI();
+        LoadAudioPreferences();
+        ApplyAudioSettings();
+
+        bool shouldShowGameplayItems = IsInMainGameplayScene();
+        bool hasRestartCurrently = activeMainMenuItems.Contains("RESTART");
+        bool hasHomeCurrently = activeMainMenuItems.Contains("HOME");
+
+        if (overlayRoot == null || shouldShowGameplayItems != hasRestartCurrently || shouldShowGameplayItems != hasHomeCurrently)
+        {
+            BuildVintageSettingsUI();
+        }
+        else
+        {
+            SyncSlidersWithCurrentValues();
+        }
 
         SetOverlayVisible(true);
         overlayRoot.transform.SetAsLastSibling();
@@ -320,6 +430,26 @@ public class CupheadSettingsUI : MonoBehaviour
         if (pauseGameWhenOpen)
         {
             Time.timeScale = 0f;
+        }
+    }
+
+    private void SyncSlidersWithCurrentValues()
+    {
+        float[] values =
+        {
+            masterVolume,
+            commonBgmVolume,
+            bossBgmVolume,
+            hitSfxVolume,
+            gameplaySfxVolume,
+            bossSfxVolume,
+            uiEndVolume
+        };
+
+        for (int i = 0; i < audioRows.Count && i < values.Length; i++)
+        {
+            if (audioRows[i].slider != null)
+                audioRows[i].slider.SetValueWithoutNotify(values[i]);
         }
     }
 
@@ -347,6 +477,10 @@ public class CupheadSettingsUI : MonoBehaviour
         if (visualPageContainer != null) visualPageContainer.SetActive(page == MenuPage.Visual);
         if (controlsPageContainer != null) controlsPageContainer.SetActive(page == MenuPage.Controls);
 
+        Vector2 targetCardSize = (page == MenuPage.Audio) ? new Vector2(740f, 540f) : new Vector2(720f, 430f);
+        if (cardRect != null) cardRect.sizeDelta = targetCardSize;
+        if (shadowRect != null) shadowRect.sizeDelta = targetCardSize;
+
         if (page == MenuPage.Main)
         {
             RefreshMainMenuHighlight();
@@ -373,25 +507,54 @@ public class CupheadSettingsUI : MonoBehaviour
 
     private void ExecuteMainMenuSelection(int index)
     {
-        switch (index)
+        if (index < 0 || index >= activeMainMenuItems.Count) return;
+
+        string action = activeMainMenuItems[index];
+        switch (action)
         {
-            case 0: // AUDIO
+            case "AUDIO":
                 SwitchPage(MenuPage.Audio);
                 break;
-            case 1: // VISUAL
+            case "VISUAL":
                 SwitchPage(MenuPage.Visual);
                 break;
-            case 2: // CONTROLS
+            case "CONTROLS":
                 SwitchPage(MenuPage.Controls);
                 break;
-            case 3: // RESTART
+            case "RESTART":
+                PlayerPrefs.Save();
+                isOpen = false;
                 Time.timeScale = 1f;
-                SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
+                Time.fixedDeltaTime = 0.02f;
+                AudioListener.pause = false;
+                CupheadLoadingTransition.RestartCurrentScene();
                 break;
-            case 4: // BACK
+            case "HOME":
+                ReturnToMainScene();
+                break;
+            case "BACK":
                 CloseSettings(true);
                 break;
         }
+    }
+
+    public void ReturnToMainScene()
+    {
+        PlayerPrefs.Save();
+        SetOverlayVisible(false);
+        isOpen = false;
+
+        Time.timeScale = 1f;
+        Time.fixedDeltaTime = 0.02f;
+        AudioListener.pause = false;
+
+        string targetMain = !string.IsNullOrEmpty(mainSceneName) ? mainSceneName : "MainScene";
+        if (CupheadLoadingTransition.Instance != null && !string.IsNullOrEmpty(CupheadLoadingTransition.Instance.ConfiguredMainSceneName))
+        {
+            targetMain = CupheadLoadingTransition.Instance.ConfiguredMainSceneName;
+        }
+
+        CupheadLoadingTransition.LoadScene(targetMain, "", false);
     }
 
     private void BuildVintageSettingsUI()
@@ -419,7 +582,6 @@ public class CupheadSettingsUI : MonoBehaviour
             else DestroyImmediate(oldOverlay.gameObject);
         }
 
-        // 1. Tách Sub-Canvas riêng để thao tác trong Settings không làm rebuild Canvas HUD chính
         overlayRoot = new GameObject("VintageSettingsOverlay");
         overlayRoot.transform.SetParent(targetCanvas.transform, false);
         RectTransform overlayRect = overlayRoot.AddComponent<RectTransform>();
@@ -437,10 +599,9 @@ public class CupheadSettingsUI : MonoBehaviour
         backdropImg.color = backdropDimColor;
         backdropImg.raycastTarget = true;
 
-        // 2. Viền bóng nhẹ phía sau thẻ (thay cho component Shadow tốn gấp đôi đỉnh lưới)
         GameObject shadowPlate = new GameObject("CardShadowPlate");
         shadowPlate.transform.SetParent(overlayRoot.transform, false);
-        RectTransform shadowRect = shadowPlate.AddComponent<RectTransform>();
+        shadowRect = shadowPlate.AddComponent<RectTransform>();
         shadowRect.anchorMin = new Vector2(0.5f, 0.5f);
         shadowRect.anchorMax = new Vector2(0.5f, 0.5f);
         shadowRect.sizeDelta = new Vector2(720f, 430f);
@@ -449,10 +610,9 @@ public class CupheadSettingsUI : MonoBehaviour
         shadowImg.color = new Color(0f, 0f, 0f, 0.65f);
         shadowImg.raycastTarget = false;
 
-        // 3. Thẻ giấy cổ điển ở chính giữa màn hình
         GameObject cardObj = new GameObject("VintageTitleCard");
         cardObj.transform.SetParent(overlayRoot.transform, false);
-        RectTransform cardRect = cardObj.AddComponent<RectTransform>();
+        cardRect = cardObj.AddComponent<RectTransform>();
         cardRect.anchorMin = new Vector2(0.5f, 0.5f);
         cardRect.anchorMax = new Vector2(0.5f, 0.5f);
         cardRect.sizeDelta = new Vector2(720f, 430f);
@@ -464,7 +624,6 @@ public class CupheadSettingsUI : MonoBehaviour
         paperImg.color = cardPaperColor;
         paperImg.raycastTarget = false;
 
-        // 4. Khung viền đôi bên trong thẻ
         GameObject borderObj = new GameObject("InnerCardBorder");
         borderObj.transform.SetParent(cardObj.transform, false);
         RectTransform borderRect = borderObj.AddComponent<RectTransform>();
@@ -479,10 +638,8 @@ public class CupheadSettingsUI : MonoBehaviour
         borderImg.color = cardBorderColor;
         borderImg.raycastTarget = false;
 
-        // 5. Dòng bản quyền chân thẻ
         BuildCardFooter(cardObj.transform);
 
-        // 6. Các trang nội dung bên trong thẻ
         mainPageContainer = CreatePageContainer("MainMenuPage", cardObj.transform);
         audioPageContainer = CreatePageContainer("AudioPage", cardObj.transform);
         visualPageContainer = CreatePageContainer("VisualPage", cardObj.transform);
@@ -547,23 +704,40 @@ public class CupheadSettingsUI : MonoBehaviour
     private void BuildMainMenuPage(Transform parent)
     {
         mainMenuLabels.Clear();
+        activeMainMenuItems.Clear();
+
+        bool showGameplayOptions = IsInMainGameplayScene();
+
+        activeMainMenuItems.Add("AUDIO");
+        activeMainMenuItems.Add("VISUAL");
+        activeMainMenuItems.Add("CONTROLS");
+        if (showGameplayOptions)
+        {
+            activeMainMenuItems.Add("RESTART");
+            activeMainMenuItems.Add("HOME");
+        }
+        activeMainMenuItems.Add("BACK");
+
         VerticalLayoutGroup vlg = parent.gameObject.AddComponent<VerticalLayoutGroup>();
         vlg.childAlignment = TextAnchor.MiddleCenter;
-        vlg.spacing = 8f;
+        vlg.spacing = showGameplayOptions ? 5f : 12f;
         vlg.childControlWidth = true;
         vlg.childControlHeight = false;
         vlg.childForceExpandWidth = true;
         vlg.childForceExpandHeight = false;
 
-        string[] items = { "AUDIO", "VISUAL", "CONTROLS", "RESTART", "BACK" };
+        float rowHeight = showGameplayOptions ? 45f : 56f;
+        float itemFontSize = showGameplayOptions ? 34f : 38f;
 
-        for (int i = 0; i < items.Length; i++)
+        for (int i = 0; i < activeMainMenuItems.Count; i++)
         {
             int capturedIndex = i;
-            GameObject itemObj = new GameObject($"Item_{items[i]}");
+            string itemLabel = activeMainMenuItems[i];
+
+            GameObject itemObj = new GameObject($"Item_{itemLabel}");
             itemObj.transform.SetParent(parent, false);
             RectTransform itemRect = itemObj.AddComponent<RectTransform>();
-            itemRect.sizeDelta = new Vector2(560f, 52f);
+            itemRect.sizeDelta = new Vector2(560f, rowHeight);
 
             Image hitArea = itemObj.AddComponent<Image>();
             hitArea.color = new Color(1f, 1f, 1f, 0.005f);
@@ -587,7 +761,7 @@ public class CupheadSettingsUI : MonoBehaviour
             });
             trigger.triggers.Add(enterEntry);
 
-            TextMeshProUGUI label = CreateVintageText("Label", itemObj.transform, items[i], 38f, normalItemColor, FontStyles.Bold);
+            TextMeshProUGUI label = CreateVintageText("Label", itemObj.transform, itemLabel, itemFontSize, normalItemColor, FontStyles.Bold);
             label.characterSpacing = 3f;
             RectTransform lblRect = label.GetComponent<RectTransform>();
             lblRect.anchorMin = Vector2.zero;
@@ -603,96 +777,136 @@ public class CupheadSettingsUI : MonoBehaviour
 
     private void BuildAudioPage(Transform parent)
     {
+        audioRows.Clear();
+
         VerticalLayoutGroup vlg = parent.gameObject.AddComponent<VerticalLayoutGroup>();
         vlg.childAlignment = TextAnchor.MiddleCenter;
-        vlg.spacing = 18f;
+        vlg.spacing = 7f;
         vlg.childControlWidth = true;
         vlg.childControlHeight = false;
         vlg.childForceExpandWidth = true;
         vlg.childForceExpandHeight = false;
 
-        TextMeshProUGUI title = CreateVintageText("Header", parent, "AUDIO", 38f, selectedItemColor, FontStyles.Bold);
-        title.characterSpacing = 3f;
-        title.GetComponent<RectTransform>().sizeDelta = new Vector2(560f, 50f);
-
-        bgmSlider = CreateVintageSliderRow(parent, "BGM", bgmVolume, out bgmTitleLabel, out bgmValueLabel, val =>
+        AddAudioSliderRow(parent, "MASTER", masterVolume, val =>
         {
-            selectedAudioRow = 0;
-            RefreshAudioRowHighlight();
-            bgmVolume = val;
-            PlayerPrefs.SetFloat(BGM_PREF_KEY, bgmVolume);
+            masterVolume = val;
+            PlayerPrefs.SetFloat(MASTER_PREF_KEY, masterVolume);
             ApplyAudioSettings();
         });
 
-        sfxSlider = CreateVintageSliderRow(parent, "SFX", sfxVolume, out sfxTitleLabel, out sfxValueLabel, val =>
+        AddAudioSliderRow(parent, "COMMON BGM", commonBgmVolume, val =>
         {
-            selectedAudioRow = 1;
-            RefreshAudioRowHighlight();
-            sfxVolume = val;
-            PlayerPrefs.SetFloat(SFX_PREF_KEY, sfxVolume);
+            commonBgmVolume = val;
+            PlayerPrefs.SetFloat(COMMON_BGM_PREF_KEY, commonBgmVolume);
             ApplyAudioSettings();
         });
 
-        CreateSubMenuBackButton(parent);
+        AddAudioSliderRow(parent, "BOSS BGM", bossBgmVolume, val =>
+        {
+            bossBgmVolume = val;
+            PlayerPrefs.SetFloat(BOSS_BGM_PREF_KEY, bossBgmVolume);
+            ApplyAudioSettings();
+        });
+
+        AddAudioSliderRow(parent, "HIT SFX", hitSfxVolume, val =>
+        {
+            hitSfxVolume = val;
+            PlayerPrefs.SetFloat(HIT_SFX_PREF_KEY, hitSfxVolume);
+            ApplyAudioSettings();
+        });
+
+        AddAudioSliderRow(parent, "GAMEPLAY SFX", gameplaySfxVolume, val =>
+        {
+            gameplaySfxVolume = val;
+            PlayerPrefs.SetFloat(GAMEPLAY_SFX_PREF_KEY, gameplaySfxVolume);
+            ApplyAudioSettings();
+        });
+
+        AddAudioSliderRow(parent, "BOSS SFX", bossSfxVolume, val =>
+        {
+            bossSfxVolume = val;
+            PlayerPrefs.SetFloat(BOSS_SFX_PREF_KEY, bossSfxVolume);
+            ApplyAudioSettings();
+        });
+
+        AddAudioSliderRow(parent, "UI END", uiEndVolume, val =>
+        {
+            uiEndVolume = val;
+            PlayerPrefs.SetFloat(UI_END_PREF_KEY, uiEndVolume);
+            ApplyAudioSettings();
+        });
+
+        GameObject spacer = new GameObject("Spacer");
+        spacer.transform.SetParent(parent, false);
+        spacer.AddComponent<RectTransform>().sizeDelta = new Vector2(640f, 12f);
+
+        CreateSubMenuBackButton(parent, 48f, 34f);
+        RefreshAudioRowHighlight();
     }
 
-    private Slider CreateVintageSliderRow(Transform parent, string titleText, float initialValue, out TextMeshProUGUI titleLabel, out TextMeshProUGUI percentText, UnityEngine.Events.UnityAction<float> onChanged)
+    private void AddAudioSliderRow(Transform parent, string titleText, float initialValue, UnityEngine.Events.UnityAction<float> onChanged)
     {
+        int rowIndex = audioRows.Count;
+
         GameObject row = new GameObject($"Row_{titleText}");
         row.transform.SetParent(parent, false);
         RectTransform rowRect = row.AddComponent<RectTransform>();
-        rowRect.sizeDelta = new Vector2(560f, 54f);
+        rowRect.sizeDelta = new Vector2(640f, 38f);
 
-        titleLabel = CreateVintageText("Title", row.transform, titleText, 30f, normalItemColor, FontStyles.Bold);
-        titleLabel.alignment = TextAlignmentOptions.Left;
+        Image rowHit = row.AddComponent<Image>();
+        rowHit.color = new Color(1f, 1f, 1f, 0.002f);
+        rowHit.raycastTarget = true;
+
+        EventTrigger trigger = row.AddComponent<EventTrigger>();
+        EventTrigger.Entry enterEntry = new EventTrigger.Entry { eventID = EventTriggerType.PointerEnter };
+        enterEntry.callback.AddListener(_ =>
+        {
+            selectedAudioRow = rowIndex;
+            RefreshAudioRowHighlight();
+        });
+        trigger.triggers.Add(enterEntry);
+
+        TextMeshProUGUI titleLabel = CreateVintageText("Title", row.transform, $"{titleText}:", 26f, normalItemColor, FontStyles.Bold);
+        titleLabel.alignment = TextAlignmentOptions.Right;
+        titleLabel.characterSpacing = 1.5f;
         RectTransform nameRect = titleLabel.GetComponent<RectTransform>();
         nameRect.anchorMin = new Vector2(0f, 0f);
-        nameRect.anchorMax = new Vector2(0.24f, 1f);
+        nameRect.anchorMax = new Vector2(0.55f, 1f);
         nameRect.offsetMin = Vector2.zero;
         nameRect.offsetMax = Vector2.zero;
 
         GameObject sliderObj = new GameObject("Slider");
         sliderObj.transform.SetParent(row.transform, false);
         RectTransform sliderRect = sliderObj.AddComponent<RectTransform>();
-        sliderRect.anchorMin = new Vector2(0.26f, 0.2f);
-        sliderRect.anchorMax = new Vector2(0.80f, 0.8f);
+        sliderRect.anchorMin = new Vector2(0.57f, 0.12f);
+        sliderRect.anchorMax = new Vector2(0.86f, 0.88f);
         sliderRect.offsetMin = Vector2.zero;
         sliderRect.offsetMax = Vector2.zero;
 
         Slider slider = sliderObj.AddComponent<Slider>();
         slider.minValue = 0f;
         slider.maxValue = 1f;
+        slider.transition = Selectable.Transition.None;
 
-        GameObject bgObj = new GameObject("TrackBackground");
+        Image sliderHitArea = sliderObj.AddComponent<Image>();
+        sliderHitArea.color = new Color(1f, 1f, 1f, 0.002f);
+        sliderHitArea.raycastTarget = true;
+
+        GameObject bgObj = new GameObject("DashedTrack");
         bgObj.transform.SetParent(sliderObj.transform, false);
         RectTransform bgRect = bgObj.AddComponent<RectTransform>();
-        bgRect.anchorMin = new Vector2(0f, 0.35f);
-        bgRect.anchorMax = new Vector2(1f, 0.65f);
-        bgRect.offsetMin = Vector2.zero;
-        bgRect.offsetMax = Vector2.zero;
+        bgRect.anchorMin = new Vector2(0f, 0.5f);
+        bgRect.anchorMax = new Vector2(1f, 0.5f);
+        bgRect.pivot = new Vector2(0.5f, 0.5f);
+        bgRect.sizeDelta = new Vector2(0f, 6f);
+        bgRect.anchoredPosition = Vector2.zero;
+
         Image bgImg = bgObj.AddComponent<Image>();
-        bgImg.color = new Color(cardBorderColor.r, cardBorderColor.g, cardBorderColor.b, 0.28f);
-        bgImg.raycastTarget = true;
-
-        GameObject fillArea = new GameObject("FillArea");
-        fillArea.transform.SetParent(sliderObj.transform, false);
-        RectTransform fillAreaRect = fillArea.AddComponent<RectTransform>();
-        fillAreaRect.anchorMin = new Vector2(0f, 0.35f);
-        fillAreaRect.anchorMax = new Vector2(1f, 0.65f);
-        fillAreaRect.offsetMin = Vector2.zero;
-        fillAreaRect.offsetMax = Vector2.zero;
-
-        GameObject fillObj = new GameObject("Fill");
-        fillObj.transform.SetParent(fillArea.transform, false);
-        RectTransform fillRect = fillObj.AddComponent<RectTransform>();
-        fillRect.anchorMin = Vector2.zero;
-        fillRect.anchorMax = Vector2.one;
-        fillRect.offsetMin = Vector2.zero;
-        fillRect.offsetMax = Vector2.zero;
-        Image fillImg = fillObj.AddComponent<Image>();
-        fillImg.color = selectedItemColor;
-        fillImg.raycastTarget = false;
-        slider.fillRect = fillRect;
+        bgImg.sprite = GetDashedTrackSprite();
+        bgImg.type = Image.Type.Tiled;
+        bgImg.pixelsPerUnitMultiplier = 1f;
+        bgImg.color = new Color(cardBorderColor.r, cardBorderColor.g, cardBorderColor.b, 0.92f);
+        bgImg.raycastTarget = false;
 
         GameObject handleArea = new GameObject("HandleSlideArea");
         handleArea.transform.SetParent(sliderObj.transform, false);
@@ -702,34 +916,32 @@ public class CupheadSettingsUI : MonoBehaviour
         handleAreaRect.offsetMin = Vector2.zero;
         handleAreaRect.offsetMax = Vector2.zero;
 
-        GameObject handleObj = new GameObject("Handle");
+        GameObject handleObj = new GameObject("NeedleHandle");
         handleObj.transform.SetParent(handleArea.transform, false);
         RectTransform handleRect = handleObj.AddComponent<RectTransform>();
-        handleRect.sizeDelta = new Vector2(22f, 36f);
+        handleRect.sizeDelta = new Vector2(4f, 28f);
+
         Image handleImg = handleObj.AddComponent<Image>();
         handleImg.color = cardBorderColor;
         handleImg.raycastTarget = true;
+
         slider.handleRect = handleRect;
         slider.targetGraphic = handleImg;
 
-        percentText = CreateVintageText("Value", row.transform, $"{Mathf.RoundToInt(initialValue * 100f)}%", 26f, normalItemColor, FontStyles.Bold);
-        percentText.alignment = TextAlignmentOptions.Right;
-        RectTransform valRect = percentText.GetComponent<RectTransform>();
-        valRect.anchorMin = new Vector2(0.82f, 0f);
-        valRect.anchorMax = new Vector2(1f, 1f);
-        valRect.offsetMin = Vector2.zero;
-        valRect.offsetMax = Vector2.zero;
-
-        TextMeshProUGUI capturedPercentText = percentText;
         slider.SetValueWithoutNotify(initialValue);
         slider.onValueChanged.AddListener(v =>
         {
-            if (capturedPercentText != null)
-                capturedPercentText.text = $"{Mathf.RoundToInt(v * 100f)}%";
+            selectedAudioRow = rowIndex;
+            RefreshAudioRowHighlight();
             onChanged?.Invoke(v);
         });
 
-        return slider;
+        audioRows.Add(new AudioSliderRow
+        {
+            slider = slider,
+            titleLabel = titleLabel,
+            handleImage = handleImg
+        });
     }
 
     private void BuildVisualPage(Transform parent)
@@ -806,17 +1018,17 @@ public class CupheadSettingsUI : MonoBehaviour
         CreateSubMenuBackButton(parent);
     }
 
-    private void CreateSubMenuBackButton(Transform parent)
+    private void CreateSubMenuBackButton(Transform parent, float height = 52f, float fontSize = 34f)
     {
         GameObject backObj = new GameObject("BackBtn");
         backObj.transform.SetParent(parent, false);
-        backObj.AddComponent<RectTransform>().sizeDelta = new Vector2(560f, 52f);
+        backObj.AddComponent<RectTransform>().sizeDelta = new Vector2(560f, height);
 
         Image hit = backObj.AddComponent<Image>();
         hit.color = new Color(1f, 1f, 1f, 0.005f);
         hit.raycastTarget = true;
 
-        TextMeshProUGUI lbl = CreateVintageText("Label", backObj.transform, "BACK", 34f, selectedItemColor, FontStyles.Bold);
+        TextMeshProUGUI lbl = CreateVintageText("Label", backObj.transform, "BACK", fontSize, selectedItemColor, FontStyles.Bold);
         lbl.characterSpacing = 3f;
         RectTransform lblRect = lbl.GetComponent<RectTransform>();
         lblRect.anchorMin = Vector2.zero;
@@ -864,33 +1076,83 @@ public class CupheadSettingsUI : MonoBehaviour
 
     private void ApplyAudioSettings()
     {
+        // 1. Điều chỉnh trực tiếp Master Bus gốc của FMOD ("bus:/") -> có tác dụng ngay ở MỌI Scene
+        try
+        {
+            FMOD.Studio.Bus masterBus = RuntimeManager.GetBus("bus:/");
+            if (masterBus.isValid())
+            {
+                masterBus.setVolume(Mathf.Clamp01(masterVolume));
+            }
+        }
+        catch { }
+
+        // 2. Cập nhật GameFlowManager & nhạc nền đang phát trong MainGameplay
         if (GameFlowManager.Instance != null)
         {
             GameFlowManager gfm = GameFlowManager.Instance;
-            if (!hasCapturedBaseVolumes)
-            {
-                baseCommonBgm = Mathf.Max(0.01f, gfm.commonBgmVolume);
-                baseBossBgm = Mathf.Max(0.01f, gfm.bossBgmVolume);
-                baseHitSfx = Mathf.Max(0.01f, gfm.hitSfxVolume);
-                baseGameplaySfx = Mathf.Max(0.01f, gfm.gameplaySfxVolume);
-                baseBossSfx = Mathf.Max(0.01f, gfm.bossSfxVolume);
-                baseUiEndSfx = Mathf.Max(0.01f, gfm.uiEndVolume);
-                hasCapturedBaseVolumes = true;
-            }
-
-            gfm.commonBgmVolume = baseCommonBgm * bgmVolume;
-            gfm.bossBgmVolume = baseBossBgm * bgmVolume;
-            gfm.hitSfxVolume = baseHitSfx * sfxVolume;
-            gfm.gameplaySfxVolume = baseGameplaySfx * sfxVolume;
-            gfm.bossSfxVolume = baseBossSfx * sfxVolume;
-            gfm.uiEndVolume = baseUiEndSfx * sfxVolume;
+            gfm.masterVolume = masterVolume;
+            gfm.commonBgmVolume = commonBgmVolume;
+            gfm.bossBgmVolume = bossBgmVolume;
+            gfm.hitSfxVolume = hitSfxVolume;
+            gfm.gameplaySfxVolume = gameplaySfxVolume;
+            gfm.bossSfxVolume = bossSfxVolume;
+            gfm.uiEndVolume = uiEndVolume;
 
             gfm.ApplyCurrentBgmVolume();
+            UpdateActiveEventInstancesOnObject(gfm, commonBgmVolume, bossBgmVolume);
         }
 
+        // 3. Cập nhật nhạc nền đang phát trên HomeScreenController (ở HomeScene & MainScene)
+        HomeScreenController homeCtrl = FindFirstObjectByType<HomeScreenController>(FindObjectsInactive.Include);
+        if (homeCtrl != null)
+        {
+            homeCtrl.homeBgmVolume = commonBgmVolume;
+            UpdateActiveEventInstancesOnObject(homeCtrl, commonBgmVolume, bossBgmVolume);
+        }
+
+        // 4. Cập nhật nhạc nền Boss nếu BossController đang giữ EventInstance riêng
+        MonoBehaviour[] allBehaviours = FindObjectsByType<MonoBehaviour>(FindObjectsInactive.Exclude, FindObjectsSortMode.None);
+        for (int i = 0; i < allBehaviours.Length; i++)
+        {
+            if (allBehaviours[i] != null && allBehaviours[i].GetType().Name == "BossController")
+            {
+                UpdateActiveEventInstancesOnObject(allBehaviours[i], bossBgmVolume, bossBgmVolume);
+            }
+        }
+
+        // 5. Lưu ngay PlayerPrefs để các SFX kế tiếp lấy đúng giá trị mới
+        PlayerPrefs.SetFloat(MASTER_PREF_KEY, masterVolume);
+        PlayerPrefs.SetFloat(COMMON_BGM_PREF_KEY, commonBgmVolume);
+        PlayerPrefs.SetFloat(BOSS_BGM_PREF_KEY, bossBgmVolume);
+        PlayerPrefs.SetFloat(HIT_SFX_PREF_KEY, hitSfxVolume);
+        PlayerPrefs.SetFloat(GAMEPLAY_SFX_PREF_KEY, gameplaySfxVolume);
+        PlayerPrefs.SetFloat(BOSS_SFX_PREF_KEY, bossSfxVolume);
+        PlayerPrefs.SetFloat(UI_END_PREF_KEY, uiEndVolume);
+        PlayerPrefs.SetFloat(BGM_PREF_KEY, Mathf.Clamp01(masterVolume * commonBgmVolume));
+        PlayerPrefs.SetFloat(SFX_PREF_KEY, Mathf.Clamp01(masterVolume * uiEndVolume));
+
         EnsureVcasCached();
-        if (cachedBgmVca.isValid()) cachedBgmVca.setVolume(bgmVolume);
-        if (cachedSfxVca.isValid()) cachedSfxVca.setVolume(sfxVolume);
+        if (cachedBgmVca.isValid()) cachedBgmVca.setVolume(Mathf.Clamp01(commonBgmVolume));
+        if (cachedSfxVca.isValid()) cachedSfxVca.setVolume(Mathf.Clamp01(gameplaySfxVolume));
+    }
+
+    private void UpdateActiveEventInstancesOnObject(object target, float defaultBgmVol, float bossVol)
+    {
+        if (target == null) return;
+        FieldInfo[] fields = target.GetType().GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+        for (int i = 0; i < fields.Length; i++)
+        {
+            if (fields[i].FieldType == typeof(EventInstance))
+            {
+                EventInstance inst = (EventInstance)fields[i].GetValue(target);
+                if (inst.isValid())
+                {
+                    bool isBoss = fields[i].Name.IndexOf("boss", StringComparison.OrdinalIgnoreCase) >= 0;
+                    inst.setVolume(Mathf.Clamp01(isBoss ? bossVol : defaultBgmVol));
+                }
+            }
+        }
     }
 
     private void ApplyShadowSetting()
@@ -902,6 +1164,43 @@ public class CupheadSettingsUI : MonoBehaviour
         }
     }
 
+    private static Sprite GetDashedTrackSprite()
+    {
+        if (dashedTrackSprite != null) return dashedTrackSprite;
+
+        int w = 16;
+        int h = 6;
+        Texture2D tex = new Texture2D(w, h, TextureFormat.RGBA32, false);
+        tex.filterMode = FilterMode.Point;
+        tex.wrapMode = TextureWrapMode.Repeat;
+
+        Color32[] pixels = new Color32[w * h];
+        Color32 white = new Color32(255, 255, 255, 255);
+        Color32 clear = new Color32(0, 0, 0, 0);
+
+        for (int y = 0; y < h; y++)
+        {
+            bool yVisible = (y >= 1 && y <= 4);
+            for (int x = 0; x < w; x++)
+            {
+                pixels[y * w + x] = (yVisible && x < 10) ? white : clear;
+            }
+        }
+
+        tex.SetPixels32(pixels);
+        tex.Apply(false, true);
+
+        dashedTrackSprite = Sprite.Create(
+            tex,
+            new Rect(0, 0, w, h),
+            new Vector2(0.5f, 0.5f),
+            100f,
+            0,
+            SpriteMeshType.FullRect
+        );
+        return dashedTrackSprite;
+    }
+
     private static Sprite GetPaperTextureSprite()
     {
         if (paperCardSprite != null) return paperCardSprite;
@@ -911,22 +1210,22 @@ public class CupheadSettingsUI : MonoBehaviour
         Texture2D tex = new Texture2D(w, h, TextureFormat.RGBA32, false);
         Color32[] pixels = new Color32[w * h];
 
-        Random.State oldState = Random.state;
-        Random.InitState(1930);
+        UnityEngine.Random.State oldState = UnityEngine.Random.state;
+        UnityEngine.Random.InitState(1930);
 
         for (int y = 0; y < h; y++)
         {
             float edgeY = Mathf.Abs((y / (float)(h - 1)) * 2f - 1f);
             for (int x = 0; x < w; x++)
             {
-                float grain = Random.Range(0.95f, 1.0f);
+                float grain = UnityEngine.Random.Range(0.95f, 1.0f);
                 float edgeX = Mathf.Abs((x / (float)(w - 1)) * 2f - 1f);
                 float vignette = 1f - 0.06f * Mathf.Pow(Mathf.Max(edgeX, edgeY), 3f);
                 byte shade = (byte)Mathf.RoundToInt(Mathf.Clamp01(grain * vignette) * 255f);
                 pixels[y * w + x] = new Color32(shade, shade, shade, 255);
             }
         }
-        Random.state = oldState;
+        UnityEngine.Random.state = oldState;
 
         tex.SetPixels32(pixels);
         tex.Apply(false, true);

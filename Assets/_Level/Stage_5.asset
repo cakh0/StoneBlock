@@ -1,0 +1,58 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 0a902663be0729548882be1327625315, type: 3}
+  m_Name: Stage_5
+  m_EditorClassIdentifier: Assembly-CSharp::BossData
+  stageNumber: 5
+  levelTitle: EGGJIRA VS. MECHAEGGJIRA
+  levelBackground: {fileID: -7050353197537035744, guid: c2f14c49fe3cc51429033e98980c54fc, type: 3}
+  bossFightBackground: {fileID: 0}
+  levelBgmEvent:
+    Guid:
+      Data1: 468026391
+      Data2: 1275431849
+      Data3: 47320977
+      Data4: -132467130
+    Path: event:/BGM_Stage_5
+  enemySpawnInterval: 0.72
+  timeBeforeBoss: 28
+  bossName: MECHAEGGJIRA
+  threatTitle: 'THREAT LEVEL: KAIJU'
+  bossSprite: {fileID: -9137266689077339142, guid: 4d73c5ab2452ba046b0afc089e244a90, type: 3}
+  spriteScale: {x: 0.15, y: 0.15, z: 0.15}
+  mouthOffset: {x: -0.9, y: 0.35}
+  shockwaveColor: {r: 0.4, g: 0.9490196, b: 1, a: 0.95}
+  flyableBoss: 0
+  moveStyle: 1
+  moveSpeedMultiplier: 1.35
+  enablePhase2Enrage: 1
+  phase2EnrageTint: {r: 0.7075472, g: 0.23185481, b: 0.14351194, a: 1}
+  songBpm: 154
+  airNoteRatio: 0.5
+  doubleNoteChance: 0.26
+  streamBurstChance: 0.46
+  autoScaleDifficultyByStage: 1
+  maxHP: 100
+  fireInterval: 0.68
+  bulletSpeed: 12
+  parryChance: 0.28
+  normalBulletSprite: {fileID: 3488122998100485344, guid: 22f04242706f9044b95d19d3cee055c5, type: 3}
+  parryBulletSprite: {fileID: 8128567357124517955, guid: 3fab901eb70ee8a40967610cae43ef71, type: 3}
+  bulletScaleMultiplier: 1.5
+  customBulletWorldSize: 0
+  customRoarEvent:
+    Guid:
+      Data1: 316621232
+      Data2: 1187677661
+      Data3: 1653275269
+      Data4: 1877702768
+    Path: event:/SFX_MechaEggjira

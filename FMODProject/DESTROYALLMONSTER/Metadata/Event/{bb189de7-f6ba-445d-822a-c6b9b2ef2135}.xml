@@ -77,6 +77,7 @@
 	<object class="EventMixerMaster" id="{2e7d7603-907e-4d45-97ca-c0b756299d71}">
 		<relationship name="modulators">
 			<destination>{de841e63-836f-4b10-8a10-bf0f5de17d6a}</destination>
+			<destination>{1e064c06-e85d-4855-8a42-06783bcbd9f3}</destination>
 		</relationship>
 		<relationship name="effectChain">
 			<destination>{d4ab0e23-571f-47f3-b697-32370aed7998}</destination>
@@ -111,6 +112,17 @@
 		<relationship name="automators">
 			<destination>{04369692-bb2b-421a-90ee-21c757e12054}</destination>
 		</relationship>
+	</object>
+	<object class="RandomizerModulator" id="{1e064c06-e85d-4855-8a42-06783bcbd9f3}">
+		<property name="nameOfPropertyBeingModulated">
+			<value>pitch</value>
+		</property>
+		<property name="clockSource">
+			<value>1</value>
+		</property>
+		<property name="amount">
+			<value>8.33333397</value>
+		</property>
 	</object>
 	<object class="MixerBusEffectChain" id="{d4ab0e23-571f-47f3-b697-32370aed7998}">
 		<relationship name="effects">
