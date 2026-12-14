@@ -1,7 +1,6 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
-using System.Reflection;
 using UnityEngine;
 using UnityEngine.UI;
 using UnityEngine.SceneManagement;
@@ -38,19 +37,6 @@ public class CupheadTutorialPopup : MonoBehaviour
         public string instructionText = "";
     }
 
-    [Serializable]
-    public class BossParryTutorialEntry
-    {
-        public string bossName = "KING PIGZILLA";
-        public ScriptableObject bossDataAsset;
-        public Sprite parryTutorialSprite;
-        public Sprite bossPortraitSprite;
-        public Sprite bossParryBulletSprite;
-        public string customRibbonTitle = "";
-        [TextArea(2, 4)]
-        public string parryInstruction = "";
-    }
-
     [Header("Cấu hình hiển thị ở MainScene (Kiểu Muse Dash 4 Bước)")]
     public TutorialShowFrequency showFrequency = TutorialShowFrequency.OnceEverOnFirstMainScene;
     public bool autoShowOnFirstMainScene = true;
@@ -63,11 +49,6 @@ public class CupheadTutorialPopup : MonoBehaviour
     [Header("Nội dung 4 Bước Hướng Dẫn (Muse Dash Style)")]
     public string mainRibbonTitle = "HOW TO PLAY";
     public List<TutorialStepData> tutorialSteps = new List<TutorialStepData>();
-
-    [Header("Dữ liệu Sprite Boss (Dùng minh họa ở Bước 3)")]
-    public bool flipAllBossSpritesX = true;
-    public Sprite defaultBossParrySprite;
-    public List<BossParryTutorialEntry> bossParryTutorials = new List<BossParryTutorialEntry>();
 
     [Header("Hiệu ứng Fade In / Fade Out")]
     public float fadeInDuration = 0.22f;
@@ -205,7 +186,6 @@ public class CupheadTutorialPopup : MonoBehaviour
         pausedByTutorial = false;
 
         EnsureDefault4Steps();
-        ImportSceneBossesAtRuntime();
         BuildVintageTutorialUI();
         BindHelpButton();
         HideImmediate();
@@ -396,7 +376,6 @@ public class CupheadTutorialPopup : MonoBehaviour
         // Step 3: Đạn Parry bay từ Boss sang HitZone
         if (stepDiagrams[2] != null && stepDiagrams[2].activeSelf)
         {
-            ApplyBossSpriteFlip(step3BossImage);
             if (step3ParryBulletRect != null)
             {
                 float cycle = Mathf.Repeat(t * 0.68f, 1f);
@@ -408,20 +387,8 @@ public class CupheadTutorialPopup : MonoBehaviour
         }
     }
 
-    private void ApplyBossSpriteFlip(Image targetImage)
-    {
-        if (targetImage == null) return;
-        float scaleX = flipAllBossSpritesX ? -1f : 1f;
-        Vector3 s = targetImage.rectTransform.localScale;
-        targetImage.rectTransform.localScale = new Vector3(
-            scaleX,
-            Mathf.Abs(s.y) > 0.001f ? Mathf.Abs(s.y) : 1f,
-            Mathf.Abs(s.z) > 0.001f ? Mathf.Abs(s.z) : 1f
-        );
-    }
-
     // =========================================================================
-    // PUBLIC API (MỞ TỪ MAINSCENE / SETTINGS / GIỮ TƯƠNG THÍCH SCRIPT CŨ)
+    // PUBLIC API (MỞ TỪ MAINSCENE / SETTINGS)
     // =========================================================================
 
     public static void OpenTutorialFromSettings(Action onClosed = null)
@@ -449,22 +416,6 @@ public class CupheadTutorialPopup : MonoBehaviour
         }
 
         Instance.ShowMuseDashTutorialInternal(forceShow, onClosed);
-    }
-
-    // Gỡ bỏ hoàn toàn popup Tutorial theo từng Boss/Stage trong gameplay (giữ chữ ký để tương thích compile)
-    public static void ShowBossParryTutorial(BossController bossCtrl, bool forceShow = false, Action onClosed = null)
-    {
-        onClosed?.Invoke();
-    }
-
-    public static void ShowBossParryTutorial(string bossName, bool forceShow = false, Action onClosed = null)
-    {
-        onClosed?.Invoke();
-    }
-
-    public static void ShowBossParryTutorial(ScriptableObject bossData, bool forceShow = false, Action onClosed = null)
-    {
-        onClosed?.Invoke();
     }
 
     private void ShowMuseDashTutorialInternal(bool forceShow, Action onClosed)
@@ -594,7 +545,7 @@ public class CupheadTutorialPopup : MonoBehaviour
     }
 
     // =========================================================================
-    // FADE IN / FADE OUT ANIMATION (ĐÃ FIX KẸT RAYCAST Ở LẦN MỞ/TẮT THỨ 2)
+    // FADE IN / FADE OUT ANIMATION
     // =========================================================================
 
     private void OpenOverlayWithFade(Action onClosed)
@@ -727,7 +678,6 @@ public class CupheadTutorialPopup : MonoBehaviour
         if (overlayRaycaster != null) overlayRaycaster.enabled = false;
         if (overlayCanvas != null) overlayCanvas.enabled = false;
 
-        // Quan trọng: SetActive(false) để backdropImg không rơi về parent Canvas và chặn click lần 2
         if (overlayRoot != null && overlayRoot.activeSelf)
         {
             overlayRoot.SetActive(false);
@@ -1221,17 +1171,8 @@ public class CupheadTutorialPopup : MonoBehaviour
 
         step3BulletImage = bulletObj.AddComponent<Image>();
         step3BulletImage.raycastTarget = false;
-        Sprite importedBullet = GetFirstImportedParryBulletSprite();
-        if (importedBullet != null)
-        {
-            step3BulletImage.sprite = importedBullet;
-            step3BulletImage.color = Color.white;
-        }
-        else
-        {
-            step3BulletImage.sprite = GetCircleBadgeSprite();
-            step3BulletImage.color = new Color(1f, 0.32f, 0.72f, 1f);
-        }
+        step3BulletImage.sprite = GetCircleBadgeSprite();
+        step3BulletImage.color = new Color(1f, 0.32f, 0.72f, 1f);
         step3BulletImage.preserveAspect = true;
 
         GameObject bossObj = new GameObject("BossDemoSprite");
@@ -1244,25 +1185,16 @@ public class CupheadTutorialPopup : MonoBehaviour
 
         step3BossImage = bossObj.AddComponent<Image>();
         step3BossImage.raycastTarget = false;
-        Sprite importedBoss = GetFirstImportedBossSprite();
-        if (importedBoss != null)
-        {
-            step3BossImage.sprite = importedBoss;
-            step3BossImage.color = Color.white;
-            ApplyBossSpriteFlip(step3BossImage);
-        }
-        else
-        {
-            step3BossImage.sprite = GetCircleBadgeSprite();
-            step3BossImage.color = new Color(0.74f, 0.12f, 0.11f, 0.85f);
-            TextMeshProUGUI bTxt = CreateVintageText("BossFallbackLbl", bossObj.transform, "KAIJU\nBOSS", 22f, ribbonGoldColor, FontStyles.Bold);
-            RectTransform btRect = bTxt.GetComponent<RectTransform>();
-            btRect.anchorMin = Vector2.zero;
-            btRect.anchorMax = Vector2.one;
-            btRect.offsetMin = Vector2.zero;
-            btRect.offsetMax = Vector2.zero;
-        }
+        step3BossImage.sprite = GetCircleBadgeSprite();
+        step3BossImage.color = new Color(0.74f, 0.12f, 0.11f, 0.85f);
         step3BossImage.preserveAspect = true;
+
+        TextMeshProUGUI bTxt = CreateVintageText("BossFallbackLbl", bossObj.transform, "KAIJU\nBOSS", 22f, ribbonGoldColor, FontStyles.Bold);
+        RectTransform btRect = bTxt.GetComponent<RectTransform>();
+        btRect.anchorMin = Vector2.zero;
+        btRect.anchorMax = Vector2.one;
+        btRect.offsetMin = Vector2.zero;
+        btRect.offsetMax = Vector2.zero;
     }
 
     private void BuildStep4ModesDiagram(Transform parent)
@@ -1395,32 +1327,6 @@ public class CupheadTutorialPopup : MonoBehaviour
         br.anchoredPosition = new Vector2(0f, 14f);
     }
 
-    private Sprite GetFirstImportedBossSprite()
-    {
-        if (bossParryTutorials != null)
-        {
-            for (int i = 0; i < bossParryTutorials.Count; i++)
-            {
-                if (bossParryTutorials[i] != null && bossParryTutorials[i].bossPortraitSprite != null)
-                    return bossParryTutorials[i].bossPortraitSprite;
-            }
-        }
-        return null;
-    }
-
-    private Sprite GetFirstImportedParryBulletSprite()
-    {
-        if (bossParryTutorials != null)
-        {
-            for (int i = 0; i < bossParryTutorials.Count; i++)
-            {
-                if (bossParryTutorials[i] != null && bossParryTutorials[i].bossParryBulletSprite != null)
-                    return bossParryTutorials[i].bossParryBulletSprite;
-            }
-        }
-        return null;
-    }
-
     private TextMeshProUGUI CreateVintageText(string name, Transform parent, string content, float fontSize, Color color, FontStyles style)
     {
         GameObject obj = new GameObject(name);
@@ -1480,150 +1386,6 @@ public class CupheadTutorialPopup : MonoBehaviour
         }
 
         return bestCanvas;
-    }
-
-    // =========================================================================
-    // IMPORT DỮ LIỆU BOSS (DÙNG CHO BƯỚC 3) & REFLECTION HELPERS
-    // =========================================================================
-
-    private void ImportSceneBossesAtRuntime()
-    {
-        BossController[] sceneBosses = FindObjectsByType<BossController>(FindObjectsInactive.Include, FindObjectsSortMode.None);
-        for (int i = 0; i < sceneBosses.Length; i++)
-        {
-            RegisterOrUpdateFromBossController(sceneBosses[i]);
-        }
-    }
-
-    public BossParryTutorialEntry RegisterOrUpdateFromBossData(ScriptableObject bossData)
-    {
-        if (bossData == null) return null;
-        string bName = ExtractStringFieldOrProperty(bossData, "bossName", "title", "name");
-        if (string.IsNullOrWhiteSpace(bName)) bName = bossData.name;
-        bName = bName.Trim();
-
-        Sprite bSprite = ExtractSpriteFieldOrProperty(bossData, "bossSprite", "portraitSprite", "icon");
-        Sprite pBullet = ExtractSpriteFieldOrProperty(bossData, "parryBulletSprite", "parrySprite");
-
-        BossParryTutorialEntry existing = FindMatchingBossEntry(bName, bossData);
-        if (existing == null)
-        {
-            existing = new BossParryTutorialEntry
-            {
-                bossName = bName,
-                bossDataAsset = bossData,
-                bossPortraitSprite = bSprite,
-                bossParryBulletSprite = pBullet
-            };
-            bossParryTutorials.Add(existing);
-        }
-        else
-        {
-            if (existing.bossPortraitSprite == null && bSprite != null) existing.bossPortraitSprite = bSprite;
-            if (existing.bossParryBulletSprite == null && pBullet != null) existing.bossParryBulletSprite = pBullet;
-        }
-        return existing;
-    }
-
-    public BossParryTutorialEntry RegisterOrUpdateFromBossController(BossController bossCtrl)
-    {
-        if (bossCtrl == null) return null;
-        string bName = !string.IsNullOrWhiteSpace(bossCtrl.bossDisplayName) ? bossCtrl.bossDisplayName.Trim() : bossCtrl.gameObject.name.Replace("(Clone)", "").Trim();
-        SpriteRenderer sr = bossCtrl.GetComponentInChildren<SpriteRenderer>(true);
-        Sprite bSprite = sr != null ? sr.sprite : null;
-        Sprite pBullet = bossCtrl.parryBulletSprite;
-
-        BossParryTutorialEntry existing = FindMatchingBossEntry(bName, null);
-        if (existing == null)
-        {
-            existing = new BossParryTutorialEntry
-            {
-                bossName = bName,
-                bossPortraitSprite = bSprite,
-                bossParryBulletSprite = pBullet
-            };
-            bossParryTutorials.Add(existing);
-        }
-        else
-        {
-            if (existing.bossPortraitSprite == null && bSprite != null) existing.bossPortraitSprite = bSprite;
-            if (existing.bossParryBulletSprite == null && pBullet != null) existing.bossParryBulletSprite = pBullet;
-        }
-        return existing;
-    }
-
-    private BossParryTutorialEntry FindMatchingBossEntry(string bossName, ScriptableObject bossDataAsset)
-    {
-        if (bossParryTutorials == null) return null;
-        for (int i = 0; i < bossParryTutorials.Count; i++)
-        {
-            BossParryTutorialEntry entry = bossParryTutorials[i];
-            if (entry == null) continue;
-            if (bossDataAsset != null && entry.bossDataAsset == bossDataAsset) return entry;
-            if (!string.IsNullOrWhiteSpace(bossName) && string.Equals(entry.bossName?.Trim(), bossName.Trim(), StringComparison.OrdinalIgnoreCase))
-                return entry;
-        }
-        return null;
-    }
-
-#if UNITY_EDITOR
-    [ContextMenu("Auto-Import Tất Cả Boss Trong Project")]
-    public void AutoImportAllBossesInProject()
-    {
-        Undo.RecordObject(this, "Auto Import Bosses");
-        string[] dataGuids = AssetDatabase.FindAssets("t:BossData");
-        for (int i = 0; i < dataGuids.Length; i++)
-        {
-            string path = AssetDatabase.GUIDToAssetPath(dataGuids[i]);
-            ScriptableObject dataAsset = AssetDatabase.LoadAssetAtPath<ScriptableObject>(path);
-            if (dataAsset != null) RegisterOrUpdateFromBossData(dataAsset);
-        }
-        EditorUtility.SetDirty(this);
-    }
-#endif
-
-    private static string ExtractStringFieldOrProperty(object obj, params string[] names)
-    {
-        if (obj == null) return "";
-        Type t = obj.GetType();
-        for (int i = 0; i < names.Length; i++)
-        {
-            FieldInfo f = t.GetField(names[i], BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
-            if (f != null && f.FieldType == typeof(string))
-            {
-                string val = f.GetValue(obj) as string;
-                if (!string.IsNullOrWhiteSpace(val)) return val;
-            }
-            PropertyInfo p = t.GetProperty(names[i], BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
-            if (p != null && p.PropertyType == typeof(string))
-            {
-                string val = p.GetValue(obj) as string;
-                if (!string.IsNullOrWhiteSpace(val)) return val;
-            }
-        }
-        return obj is UnityEngine.Object uObj ? uObj.name : "";
-    }
-
-    private static Sprite ExtractSpriteFieldOrProperty(object obj, params string[] names)
-    {
-        if (obj == null) return null;
-        Type t = obj.GetType();
-        for (int i = 0; i < names.Length; i++)
-        {
-            FieldInfo f = t.GetField(names[i], BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
-            if (f != null && f.FieldType == typeof(Sprite))
-            {
-                Sprite s = f.GetValue(obj) as Sprite;
-                if (s != null) return s;
-            }
-            PropertyInfo p = t.GetProperty(names[i], BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
-            if (p != null && p.PropertyType == typeof(Sprite))
-            {
-                Sprite s = p.GetValue(obj) as Sprite;
-                if (s != null) return s;
-            }
-        }
-        return null;
     }
 
     private static Sprite GetPaperTextureSprite()
@@ -1754,16 +1516,10 @@ public class CupheadTutorialPopupEditor : Editor
         }
         GUI.backgroundColor = Color.white;
 
-        EditorGUILayout.BeginHorizontal();
-        if (GUILayout.Button("Auto-Import Boss Sprite", GUILayout.Height(24)))
-        {
-            script.AutoImportAllBossesInProject();
-        }
         if (GUILayout.Button("Reset Lịch Sử Đã Xem", GUILayout.Height(24)))
         {
             script.ResetTutorialSeenPrefs();
         }
-        EditorGUILayout.EndHorizontal();
         EditorGUILayout.Space(8);
 
         DrawDefaultInspector();

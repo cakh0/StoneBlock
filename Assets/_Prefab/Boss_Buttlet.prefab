@@ -32,7 +32,7 @@ Transform:
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
   m_LocalPosition: {x: -2.0766, y: 1.10778, z: 0}
-  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_LocalScale: {x: 1.5, y: 1.5, z: 1.5}
   m_ConstrainProportionsScale: 1
   m_Children: []
   m_Father: {fileID: 0}
@@ -184,6 +184,7 @@ MonoBehaviour:
   moveSpeed: 6.5
   maxAbsoluteSpeed: 16
   damageToPlayer: 1
+  damageImmediatelyOnPassHitZone: 1
   spriteHitboxScaleX: 0.75
   spriteHitboxScaleY: 0.75
   destroyX: -11.5

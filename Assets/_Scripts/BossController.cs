@@ -364,7 +364,11 @@ public class BossController : MonoBehaviour
         if (data.bulletScaleMultiplier > 0.01f) bulletScaleMultiplier = data.bulletScaleMultiplier;
         if (data.customBulletWorldSize > 0.01f) targetBulletWorldSize = data.customBulletWorldSize;
         if (!data.customRoarEvent.IsNull) roarEvent = data.customRoarEvent;
+        if (!data.customBossHitEvent.IsNull) bossHitEvent = data.customBossHitEvent;
+        if (!data.customDefeatEvent.IsNull) bossDefeatEvent = data.customDefeatEvent;
         if (!data.levelBgmEvent.IsNull) bossBgmEvent = data.levelBgmEvent;
+
+        PreloadBossEvents();
     }
 
     void LateUpdate()
@@ -859,15 +863,7 @@ public class BossController : MonoBehaviour
 
         yield return StartCoroutine(PlayRoarSequence());
 
-        if (CupheadTutorialPopup.Instance != null)
-        {
-            bool tutorialDone = false;
-            CupheadTutorialPopup.ShowBossParryTutorial(this, false, () => tutorialDone = true);
-            while (!tutorialDone && CupheadTutorialPopup.IsTutorialOpen)
-            {
-                yield return null;
-            }
-        }
+        // Đã gỡ bỏ popup Tutorial riêng theo từng Boss trong gameplay
 
         if (bossHpContainer != null) bossHpContainer.SetActive(true);
         isFighting = true;
@@ -883,7 +879,6 @@ public class BossController : MonoBehaviour
 
             GetCurrentScaledCombatStats(out float activeFireInterval, out float activeBulletSpeed);
 
-            // Kiểm tra điều kiện Boss lao lên cận chiến kiểu Muse Dash
             if (enableMeleeRush && currentBossHP > 0 && rangedShotsSinceLastRush >= minRangedShotsBeforeRush)
             {
                 float effectiveRushChance = isPhase2Active ? Mathf.Min(0.95f, meleeRushChance + 0.15f) : meleeRushChance;
@@ -1096,9 +1091,6 @@ public class BossController : MonoBehaviour
         }
     }
 
-    /// <summary>
-    /// Chuỗi hành động Boss lao lên áp sát HitZone và tung đòn cận chiến liên hoàn theo nhịp (Muse Dash Rush)
-    /// </summary>
     private IEnumerator BossMeleeRushRoutine(float currentBeatInterval)
     {
         isInMeleeRush = true;
@@ -1109,7 +1101,6 @@ public class BossController : MonoBehaviour
         if (isPhase2Active) maxStrikes += 1;
         int strikeCount = UnityEngine.Random.Range(minStrikes, maxStrikes + 1);
 
-        // 1. Lấy đà & báo hiệu trước khi lao lên
         PlayBossEvent(roarEvent);
         RoarShockwave.Spawn(transform.TransformPoint(mouthOffset), VintageGold, 11f, 0.45f);
 
@@ -1131,7 +1122,6 @@ public class BossController : MonoBehaviour
             yield return null;
         }
 
-        // 2. Lao vút từ bên phải vào sát vị trí cận chiến trước HitZone
         float engageX = GetMeleeEngageX();
         float groundBossY = GetGroundLaneY() + bossGroundYOffset;
         Vector3 engageGroundPos = new Vector3(engageX, groundBossY, 0f);
@@ -1157,7 +1147,6 @@ public class BossController : MonoBehaviour
         transform.position = engageGroundPos;
         RoarShockwave.Spawn(engageGroundPos + Vector3.left * 0.7f, shockwaveColor, 8.5f, 0.35f);
 
-        // 3. Tung chuỗi đòn cận chiến liên hoàn theo nhịp (Air / Ground)
         int successfulParries = 0;
         float strikeCadence = Mathf.Clamp(currentBeatInterval * 0.92f, 0.48f, 1.15f);
         float windupLeadTime = Mathf.Clamp(strikeCadence * 0.68f, 0.34f, 0.72f);
@@ -1196,7 +1185,6 @@ public class BossController : MonoBehaviour
                 float now = Time.time;
                 float windupProgress = Mathf.Clamp01((now - strikeStartTime) / windupLeadTime);
 
-                // Boss áp sát đúng cao độ làn Air / Ground & vung tay lấy đà trước nhát chém
                 float currentBossY = Mathf.Lerp(startStrikeY, targetBossY, Mathf.SmoothStep(0f, 1f, Mathf.Min(1f, windupProgress * 1.4f)));
                 float swingPullback = Mathf.Sin(windupProgress * Mathf.PI * 0.85f) * 0.55f;
                 recoilOffsetX = Mathf.MoveTowards(recoilOffsetX, 0f, dt * 4.5f);
@@ -1209,7 +1197,6 @@ public class BossController : MonoBehaviour
                     activeMeleeIndicator.UpdateTelegraph(now, strikeExactTime, windupLeadTime, transform.position);
                 }
 
-                // Kiểm tra input của người chơi
                 if (GameFlowManager.Instance == null || GameFlowManager.Instance.isPlaying)
                 {
                     bool airPressed = Input.GetKeyDown(airParryKey) || MobileTouchInput.GetLaneDown(true);
@@ -1232,20 +1219,17 @@ public class BossController : MonoBehaviour
                         }
                         else if (pressedCorrectLane && signedDiff < 0f && absDiff <= meleeEarlyMissWindow)
                         {
-                            // Bấm quá sớm ở vùng đỏ -> MISS
                             strikeResolved = true;
                             ResolveMeleeStrikeMissed(targetZonePos, engageX, targetBossY);
                         }
                         else if (!pressedCorrectLane && absDiff <= meleeGoodWindow)
                         {
-                            // Bấm sai làn (trên/dưới) ngay lúc đòn đánh tới -> MISS
                             strikeResolved = true;
                             ResolveMeleeStrikeMissed(targetZonePos, engageX, targetBossY);
                         }
                     }
                 }
 
-                // Quá cửa sổ đỡ đòn mà người chơi chưa bấm -> Boss chém trúng Player
                 if (!strikeResolved && now > strikeExactTime + meleeGoodWindow)
                 {
                     strikeResolved = true;
@@ -1259,7 +1243,6 @@ public class BossController : MonoBehaviour
 
             if (!isFighting || currentBossHP <= 0) break;
 
-            // Khoảng nghỉ ngắn giữa 2 nhát chém trong chuỗi
             float postStrikeRest = Mathf.Max(0.12f, strikeCadence - windupLeadTime);
             float restElapsed = 0f;
             while (restElapsed < postStrikeRest && isFighting && currentBossHP > 0)
@@ -1276,7 +1259,6 @@ public class BossController : MonoBehaviour
 
         CleanupActiveMeleeIndicator();
 
-        // 4. Kết thúc chuỗi cận chiến: Boss bị đánh văng vòng cung ngược về vị trí cũ bên phải
         if (isFighting && currentBossHP > 0)
         {
             if (successfulParries > 0)
@@ -1336,7 +1318,7 @@ public class BossController : MonoBehaviour
         }
 
         PlayBossEvent(parryEvent);
-        if (isPerfect)
+        if (isPerfect && currentBossHP > 1)
         {
             TriggerParryHitstop();
         }
@@ -1362,7 +1344,6 @@ public class BossController : MonoBehaviour
             ScoreManager.Instance.RegisterMiss();
         }
 
-        // Boss vung đòn chém tới trước và trừ máu Player
         transform.position = new Vector3(engageX - 0.55f, targetBossY, 0f);
         squashImpulse = -0.2f;
 
@@ -2028,9 +2009,15 @@ public class BossController : MonoBehaviour
         {
             isFighting = false;
             isInMeleeRush = false;
+            isHitstopActive = false;
             if (ActiveMeleeBoss == this) ActiveMeleeBoss = null;
             CleanupActiveMeleeIndicator();
             StopAllCoroutines();
+
+            if (Time.timeScale > 0f && Time.timeScale < 1f)
+            {
+                Time.timeScale = 1f;
+            }
 
             if (bossSprite != null) bossSprite.color = originalColor;
             PrepareBossForKnockoutState();
@@ -2050,6 +2037,7 @@ public class BossController : MonoBehaviour
         if (CupheadKnockoutEffect.HoldBossForKnockout(this, () =>
         {
             this.enabled = true;
+            if (Time.timeScale > 0f && Time.timeScale < 1f) Time.timeScale = 1f;
             if (bossAnimator != null && bossAnimator.enabled) bossAnimator.speed = 1f;
             if (bossSprite != null) bossSprite.color = originalColor;
             StartCoroutine(DefeatBossRoutine());
@@ -2058,6 +2046,7 @@ public class BossController : MonoBehaviour
             return;
         }
 
+        if (Time.timeScale > 0f && Time.timeScale < 1f) Time.timeScale = 1f;
         StartCoroutine(DefeatBossRoutine());
     }
 
@@ -2081,6 +2070,7 @@ public class BossController : MonoBehaviour
 
     public void TriggerParryHitstop()
     {
+        if (!isFighting || currentBossHP <= 0) return;
         if (isHitstopActive) return;
         StartCoroutine(HitstopCoroutine());
     }
@@ -2104,18 +2094,66 @@ public class BossController : MonoBehaviour
         if (bossSprite != null) bossSprite.color = isPhase2Active ? phase2EnrageTint : originalColor;
     }
 
+    private EventReference ResolveEffectiveDefeatEvent()
+    {
+        if (activeStageBossData != null && !activeStageBossData.customDefeatEvent.IsNull)
+        {
+            return activeStageBossData.customDefeatEvent;
+        }
+
+        if (!bossDefeatEvent.IsNull)
+        {
+            return bossDefeatEvent;
+        }
+
+        Spawner spawner = Spawner.Instance != null ? Spawner.Instance : FindFirstObjectByType<Spawner>(FindObjectsInactive.Include);
+        if (spawner != null && spawner.bossPrefabs != null)
+        {
+            for (int i = 0; i < spawner.bossPrefabs.Count; i++)
+            {
+                BossController bc = spawner.bossPrefabs[i];
+                if (bc != null && !bc.bossDefeatEvent.IsNull)
+                {
+                    return bc.bossDefeatEvent;
+                }
+            }
+        }
+
+        if (!roarEvent.IsNull)
+        {
+            Debug.LogWarning($"[BossController] Boss '{bossDisplayName}' chưa gán 'Boss Defeat Event' trong Prefab hoặc BossData! Đang dùng tạm Roar Event.");
+            return roarEvent;
+        }
+
+        Debug.LogWarning($"[BossController] Boss '{bossDisplayName}' bị thiếu 'Boss Defeat Event' (chưa gán âm thanh FMOD Defeat).");
+        return default;
+    }
+
     private IEnumerator DefeatBossRoutine()
     {
+        isHitstopActive = false;
+        if (Time.timeScale > 0f && Time.timeScale < 1f)
+        {
+            Time.timeScale = 1f;
+        }
+
         PrepareBossForKnockoutState();
 
+        EventReference effectiveDefeatRef = ResolveEffectiveDefeatEvent();
         EventInstance defeatInst = default;
-        if (!bossDefeatEvent.IsNull && GetBossAudioVolume() > 0.001f)
+        float defeatVol = GetBossAudioVolume();
+
+        if (!effectiveDefeatRef.IsNull && defeatVol > 0.001f)
         {
-            defeatInst = RuntimeManager.CreateInstance(bossDefeatEvent);
+            defeatInst = RuntimeManager.CreateInstance(effectiveDefeatRef);
             if (defeatInst.isValid())
             {
-                defeatInst.setVolume(GetBossAudioVolume());
+                defeatInst.setVolume(defeatVol);
                 defeatInst.start();
+            }
+            else
+            {
+                RuntimeManager.PlayOneShot(effectiveDefeatRef, transform.position);
             }
         }
 
@@ -2123,8 +2161,8 @@ public class BossController : MonoBehaviour
         Vector3 originalCamPos = camTransform != null ? camTransform.position : Vector3.zero;
         Vector3 baseBossPos = transform.position;
 
-        int bursts = Mathf.Max(3, deathExplosionBursts);
-        float intervalBetweenBursts = 0.18f;
+        int bursts = Mathf.Clamp(deathExplosionBursts, 3, 9);
+        float intervalBetweenBursts = 0.16f;
 
         for (int i = 0; i < bursts; i++)
         {
@@ -2144,7 +2182,8 @@ public class BossController : MonoBehaviour
             float subElapsed = 0f;
             while (subElapsed < intervalBetweenBursts)
             {
-                subElapsed += Time.deltaTime;
+                float dt = Mathf.Min(Time.unscaledDeltaTime, 0.05f);
+                subElapsed += dt;
                 transform.position = baseBossPos + new Vector3(UnityEngine.Random.Range(-0.18f, 0.18f), UnityEngine.Random.Range(-0.18f, 0.18f), 0f);
 
                 if (camTransform != null)
@@ -2162,14 +2201,14 @@ public class BossController : MonoBehaviour
 
         if (defeatInst.isValid())
         {
-            float maxWait = 15.0f;
+            float maxWait = 2.5f;
             float waited = 0f;
             while (waited < maxWait)
             {
                 defeatInst.getPlaybackState(out PLAYBACK_STATE state);
                 if (state == PLAYBACK_STATE.STOPPED) break;
 
-                waited += Time.deltaTime;
+                waited += Mathf.Min(Time.unscaledDeltaTime, 0.05f);
                 yield return null;
             }
             defeatInst.release();
@@ -2336,7 +2375,6 @@ public class BossMeleeTelegraphIndicator : MonoBehaviour
             ? new Color(1f, 0.35f, 0.85f, 0.9f)
             : new Color(1f, 0.65f, 0.15f, 0.9f);
 
-        // Vòng đích cố định ở tâm HitZone
         GameObject targetObj = new GameObject("TargetBeatRing");
         targetObj.transform.SetParent(transform, false);
         targetObj.transform.localScale = Vector3.one * 1.15f;
@@ -2345,7 +2383,6 @@ public class BossMeleeTelegraphIndicator : MonoBehaviour
         targetSr.color = new Color(laneBaseColor.r, laneBaseColor.g, laneBaseColor.b, 0.55f);
         targetSr.sortingOrder = 30;
 
-        // Vòng thu nhỏ tiến vào tâm đúng thời điểm chém
         GameObject shrinkObj = new GameObject("ShrinkingBeatRing");
         shrinkObj.transform.SetParent(transform, false);
         shrinkObj.transform.localScale = Vector3.one * 2.75f;
@@ -2355,7 +2392,6 @@ public class BossMeleeTelegraphIndicator : MonoBehaviour
         shrinkingSr.color = laneBaseColor;
         shrinkingSr.sortingOrder = 31;
 
-        // Tâm sáng nhỏ ở giữa
         GameObject dotObj = new GameObject("CenterDot");
         dotObj.transform.SetParent(transform, false);
         dotObj.transform.localScale = Vector3.one * 0.38f;
@@ -2364,7 +2400,6 @@ public class BossMeleeTelegraphIndicator : MonoBehaviour
         dotSr.color = new Color(1f, 0.92f, 0.35f, 0.95f);
         dotSr.sortingOrder = 32;
 
-        // Đường báo hướng chém từ Boss sang HitZone
         slashLine = gameObject.AddComponent<LineRenderer>();
         slashLine.positionCount = 2;
         slashLine.startWidth = 0.08f;
@@ -2393,7 +2428,6 @@ public class BossMeleeTelegraphIndicator : MonoBehaviour
 
         if (shrinkingSr != null)
         {
-            // Đổi sang màu vàng rực khi tiến sát cửa sổ PERFECT
             if (Mathf.Abs(remaining) <= 0.13f)
             {
                 shrinkingSr.color = new Color(1f, 0.9f, 0.15f, 1f);
@@ -2502,7 +2536,7 @@ public class BossExplosionBurstFX : MonoBehaviour
 
         while (elapsed < duration)
         {
-            elapsed += Time.deltaTime;
+            elapsed += Mathf.Min(Time.unscaledDeltaTime, 0.05f);
             float t = elapsed / duration;
 
             float outerScale = Mathf.Lerp(0.3f, 2.4f, Mathf.Sin(t * Mathf.PI * 0.5f)) * scaleMultiplier;

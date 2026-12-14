@@ -80,7 +80,7 @@ public class BossData : ScriptableObject
     public float bulletSpeed = 9.5f;
     [Range(0.1f, 0.8f)] public float parryChance = 0.35f;
 
-    [Header("7. Đạn & Tiếng gầm riêng của Boss")]
+    [Header("7. Đạn & Âm thanh riêng của Boss")]
     public Sprite normalBulletSprite;
     public Sprite parryBulletSprite;
     [Tooltip("Hệ số phóng to/thu nhỏ đạn riêng cho màn này (1 = mặc định, 0.5 = nhỏ một nửa, 2 = to gấp đôi)")]
@@ -88,6 +88,18 @@ public class BossData : ScriptableObject
     [Tooltip("Kích thước chuẩn (World Units) của viên đạn trên màn này (để 0 nếu dùng theo BossController)")]
     public float customBulletWorldSize = 0f;
     public EventReference customRoarEvent;
+    [Tooltip("Âm thanh FMOD khi Boss trúng đòn (để trống nếu dùng mặc định trên Prefab)")]
+    public EventReference customBossHitEvent;
+    [Tooltip("Âm thanh FMOD khi Boss bị hạ gục / nổ Defeat (để trống nếu dùng mặc định trên Prefab)")]
+    public EventReference customDefeatEvent;
+
+    [Header("8. Phần thưởng EXP cày cấp kiểu Muse Dash")]
+    [Tooltip("EXP thưởng cơ bản khi hạ gục Boss của màn này")]
+    public int bossDefeatExp = 250;
+    [Tooltip("EXP thưởng hoàn thành Stage (Stage Clear)")]
+    public int stageClearExp = 400;
+    [Tooltip("Hệ số nhân EXP riêng của Stage này (màn khó thưởng nhiều EXP hơn)")]
+    [Range(0.5f, 3.0f)] public float stageExpMultiplier = 1.0f;
 
     public Sprite GetEffectiveBackground(bool isBossPhase)
     {
@@ -144,6 +156,12 @@ public class BossData : ScriptableObject
             ? Mathf.Clamp01(doubleNoteChance + Mathf.Lerp(0f, 0.18f, diff))
             : doubleNoteChance;
         return isPhase2 ? Mathf.Clamp01(baseChance + 0.08f) : baseChance;
+    }
+
+    public float GetEffectiveExpMultiplier()
+    {
+        float stageScaling = 1f + (Mathf.Max(1, stageNumber) - 1) * 0.12f;
+        return Mathf.Max(0.5f, stageExpMultiplier) * stageScaling;
     }
 }
 

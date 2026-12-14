@@ -54,6 +54,33 @@ MonoBehaviour:
   MinDistance: 1
   MaxDistance: 20
   Length: 3936
+--- !u!114 &-8210676277402506706
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: ceb653cd98e289a4e8697a1af55201f2, type: 3}
+  m_Name: event:/SFX_BLOW
+  m_EditorClassIdentifier: FMODUnityEditor::FMODUnity.EditorEventRef
+  Path: event:/SFX_BLOW
+  Guid:
+    Data1: -1951599857
+    Data2: 1238038716
+    Data3: 1417425029
+    Data4: 2055887330
+  Banks:
+  - {fileID: -7044620588061108403}
+  IsStream: 0
+  Is3D: 0
+  IsOneShot: 1
+  Parameters: []
+  MinDistance: 1
+  MaxDistance: 20
+  Length: 0
 --- !u!114 &-7435515496138994211
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -96,10 +123,10 @@ MonoBehaviour:
   Path: FMODProject/DESTROYALLMONSTER/Build/Desktop/Master.strings.bank
   Name: Master.strings
   StudioPath: bank:/Master.strings
-  lastModified: 639325806560548254
+  lastModified: 639328965925045415
   FileSizes:
   - Name: Desktop
-    Value: 1946
+    Value: 1992
   Exists: 1
 --- !u!114 &-7159557579039369049
 MonoBehaviour:
@@ -143,10 +170,10 @@ MonoBehaviour:
   Path: FMODProject/DESTROYALLMONSTER/Build/Desktop/Master.bank
   Name: Master
   StudioPath: bank:/Master
-  lastModified: 639325806560507856
+  lastModified: 639328965925025251
   FileSizes:
   - Name: Desktop
-    Value: 23328128
+    Value: 23349248
   Exists: 1
 --- !u!114 &-6126674769959889208
 MonoBehaviour:
@@ -464,13 +491,14 @@ MonoBehaviour:
   - {fileID: -354141894359218755}
   - {fileID: 4733755399963863044}
   - {fileID: -214312227268923565}
+  - {fileID: -8210676277402506706}
   EditorParameters: []
   MasterBanks:
   - {fileID: -7044620588061108403}
   StringsBanks:
   - {fileID: -7340668988487410510}
   cacheVersion: 131861
-  cacheTime: 639325806560548254
+  cacheTime: 639328965925045415
   SerializableEventsDict:
   - key: event:/SFX_DIE
     index: 0
@@ -532,6 +560,8 @@ MonoBehaviour:
     index: 28
   - key: event:/BGM_Stage_4
     index: 29
+  - key: event:/SFX_BLOW
+    index: 30
 --- !u!114 &410466767475485562
 MonoBehaviour:
   m_ObjectHideFlags: 0

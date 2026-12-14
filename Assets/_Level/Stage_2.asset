@@ -52,7 +52,7 @@ MonoBehaviour:
   parryChance: 0.26
   normalBulletSprite: {fileID: 1310650698365911964, guid: bef9cd056669ad044868a002e57247c9, type: 3}
   parryBulletSprite: {fileID: 4077692864831092891, guid: 6fd8985f90d7fe1469c6a9cc66afe760, type: 3}
-  bulletScaleMultiplier: 1.5
+  bulletScaleMultiplier: 2
   customBulletWorldSize: 0
   customRoarEvent:
     Guid:
@@ -61,3 +61,20 @@ MonoBehaviour:
       Data3: 356119220
       Data4: -390563538
     Path: event:/SFX_EggBio
+  customBossHitEvent:
+    Guid:
+      Data1: 0
+      Data2: 0
+      Data3: 0
+      Data4: 0
+    Path: 
+  customDefeatEvent:
+    Guid:
+      Data1: -1951599857
+      Data2: 1238038716
+      Data3: 1417425029
+      Data4: 2055887330
+    Path: event:/SFX_BLOW
+  bossDefeatExp: 250
+  stageClearExp: 400
+  stageExpMultiplier: 1

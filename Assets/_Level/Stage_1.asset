@@ -52,7 +52,7 @@ MonoBehaviour:
   parryChance: 0.28
   normalBulletSprite: {fileID: -8319482125507827352, guid: 865a45c5ed5aa264db823fef97c1e1c7, type: 3}
   parryBulletSprite: {fileID: -6229188977758728120, guid: e177a0a90786e224380b5df8bd4ce6dd, type: 3}
-  bulletScaleMultiplier: 1.5
+  bulletScaleMultiplier: 2
   customBulletWorldSize: 0
   customRoarEvent:
     Guid:
@@ -61,3 +61,20 @@ MonoBehaviour:
       Data3: 877526163
       Data4: -1898509728
     Path: event:/SFX_Eggjira
+  customBossHitEvent:
+    Guid:
+      Data1: 0
+      Data2: 0
+      Data3: 0
+      Data4: 0
+    Path: 
+  customDefeatEvent:
+    Guid:
+      Data1: -1951599857
+      Data2: 1238038716
+      Data3: 1417425029
+      Data4: 2055887330
+    Path: event:/SFX_BLOW
+  bossDefeatExp: 250
+  stageClearExp: 400
+  stageExpMultiplier: 1
