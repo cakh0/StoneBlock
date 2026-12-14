@@ -368,8 +368,8 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_Sprite: {fileID: 10905, guid: 0000000000000000f000000000000000, type: 0}
-  m_Type: 1
+  m_Sprite: {fileID: 3693451064152282439, guid: 61cad568932851341986a26ecc650295, type: 3}
+  m_Type: 0
   m_PreserveAspect: 0
   m_FillCenter: 1
   m_FillMethod: 4
@@ -1183,6 +1183,10 @@ MonoBehaviour:
   togglePauseKey: 27
   customVintageFont: {fileID: 11400000, guid: 8f586378b4e144a9851e7b34d9b748ee, type: 2}
   pauseGameWhenOpen: 1
+  fadeInDuration: 0.22
+  fadeOutDuration: 0.18
+  pageTransitionDuration: 0.22
+  useScalePop: 1
   backdropDimColor: {r: 0.03, g: 0.03, b: 0.03, a: 0.78}
   cardPaperColor: {r: 0.92, g: 0.87, b: 0.77, a: 1}
   cardBorderColor: {r: 0.17, g: 0.15, b: 0.13, a: 1}

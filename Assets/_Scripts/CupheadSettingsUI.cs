@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Reflection;
 using UnityEngine;
@@ -53,6 +54,16 @@ public class CupheadSettingsUI : MonoBehaviour
     public TMP_FontAsset customVintageFont;
     public bool pauseGameWhenOpen = true;
 
+    [Header("Hiệu ứng Fade In / Fade Out")]
+    [Tooltip("Thời gian hiện lên khi mở bảng Settings (giây)")]
+    public float fadeInDuration = 0.22f;
+    [Tooltip("Thời gian biến mất khi đóng bảng Settings (giây)")]
+    public float fadeOutDuration = 0.18f;
+    [Tooltip("Tổng thời gian chuyển đổi (Fade Out + Fade In) giữa các trang Setting (giây)")]
+    public float pageTransitionDuration = 0.22f;
+    [Tooltip("Bật hiệu ứng phóng nhẹ khi mở/đóng và chuyển trang")]
+    public bool useScalePop = true;
+
     [Header("Màu sắc & Chất liệu thẻ cổ điển")]
     public Color backdropDimColor = new Color(0.03f, 0.03f, 0.03f, 0.78f);
     public Color cardPaperColor = new Color(0.92f, 0.87f, 0.77f, 1f);
@@ -72,6 +83,7 @@ public class CupheadSettingsUI : MonoBehaviour
     private Canvas targetCanvas;
     private GameObject overlayRoot;
     private Canvas overlayCanvas;
+    private CanvasGroup overlayCanvasGroup;
     private GraphicRaycaster overlayRaycaster;
     private RectTransform shadowRect;
     private RectTransform cardRect;
@@ -81,13 +93,23 @@ public class CupheadSettingsUI : MonoBehaviour
     private GameObject visualPageContainer;
     private GameObject controlsPageContainer;
 
+    private CanvasGroup mainPageGroup;
+    private CanvasGroup audioPageGroup;
+    private CanvasGroup visualPageGroup;
+    private CanvasGroup controlsPageGroup;
+
     private readonly List<TextMeshProUGUI> mainMenuLabels = new List<TextMeshProUGUI>(6);
     private readonly List<string> activeMainMenuItems = new List<string>(6);
     private readonly List<AudioSliderRow> audioRows = new List<AudioSliderRow>(7);
     private int selectedMainIndex = 0;
     private int selectedAudioRow = 0;
     private MenuPage currentPage = MenuPage.Main;
+    public bool IsOpen => isOpen;
     private bool isOpen = false;
+    private bool isClosing = false;
+    private bool isSwitchingPage = false;
+    private Coroutine fadeCoroutine;
+    private Coroutine pageSwitchCoroutine;
 
     private TextMeshProUGUI shadowToggleLabel;
 
@@ -127,7 +149,7 @@ public class CupheadSettingsUI : MonoBehaviour
             BindCanvasPauseButton();
             ApplyAudioSettings();
             ApplyShadowSetting();
-            CloseSettings(false);
+            CloseSettings(false, true);
         }
     }
 
@@ -140,7 +162,7 @@ public class CupheadSettingsUI : MonoBehaviour
         BindCanvasPauseButton();
         ApplyAudioSettings();
         ApplyShadowSetting();
-        CloseSettings(false);
+        CloseSettings(false, true);
     }
 
     private void LoadAudioPreferences()
@@ -188,6 +210,8 @@ public class CupheadSettingsUI : MonoBehaviour
     {
         BuildVintageSettingsUI();
         SetOverlayVisible(true);
+        if (overlayCanvasGroup != null) overlayCanvasGroup.alpha = 1f;
+        SwitchPage(MenuPage.Main, true);
     }
 
     private void SetOverlayVisible(bool visible)
@@ -202,6 +226,9 @@ public class CupheadSettingsUI : MonoBehaviour
 
         if (overlayRaycaster != null)
             overlayRaycaster.enabled = visible;
+
+        if (!visible && overlayCanvasGroup != null)
+            overlayCanvasGroup.alpha = 0f;
     }
 
     private Canvas ResolveMainHudCanvas()
@@ -295,23 +322,24 @@ public class CupheadSettingsUI : MonoBehaviour
         if (Input.GetKeyDown(togglePauseKey))
         {
             if (HomeScreenController.IsStageBoosterSelectionOpen) return;
+            if (CupheadTutorialPopup.IsTutorialOpen || CupheadTutorialPopup.WasRecentlyClosed(0.2f)) return;
 
-            if (!isOpen)
+            if (!isOpen || isClosing)
             {
                 OpenSettings();
             }
             else if (currentPage != MenuPage.Main)
             {
-                SwitchPage(MenuPage.Main);
+                SwitchPage(MenuPage.Main, false);
             }
             else
             {
-                CloseSettings(true);
+                CloseSettings(true, false);
             }
             return;
         }
 
-        if (!isOpen) return;
+        if (!isOpen || isClosing || isSwitchingPage) return;
 
         if (currentPage == MenuPage.Main)
         {
@@ -323,7 +351,7 @@ public class CupheadSettingsUI : MonoBehaviour
         }
         else if (Input.GetKeyDown(KeyCode.Backspace) || Input.GetKeyDown(KeyCode.X))
         {
-            SwitchPage(MenuPage.Main);
+            SwitchPage(MenuPage.Main, false);
         }
     }
 
@@ -371,7 +399,7 @@ public class CupheadSettingsUI : MonoBehaviour
         }
         else if (Input.GetKeyDown(KeyCode.Backspace) || Input.GetKeyDown(KeyCode.X))
         {
-            SwitchPage(MenuPage.Main);
+            SwitchPage(MenuPage.Main, false);
         }
     }
 
@@ -399,12 +427,16 @@ public class CupheadSettingsUI : MonoBehaviour
 
     public void ToggleSettings()
     {
-        if (isOpen) CloseSettings(true);
-        else OpenSettings();
+        if (isOpen && !isClosing)
+            CloseSettings(true, false);
+        else
+            OpenSettings();
     }
 
     public void OpenSettings()
     {
+        StopAllTransitionCoroutines();
+
         LoadAudioPreferences();
         ApplyAudioSettings();
 
@@ -421,15 +453,32 @@ public class CupheadSettingsUI : MonoBehaviour
             SyncSlidersWithCurrentValues();
         }
 
+        isClosing = false;
+        isSwitchingPage = false;
+        isOpen = true;
         SetOverlayVisible(true);
         overlayRoot.transform.SetAsLastSibling();
-        isOpen = true;
         selectedMainIndex = 0;
-        SwitchPage(MenuPage.Main);
+
+        // Mở trang Main ngay lập tức trong khi toàn bộ Overlay đang Fade In
+        SwitchPage(MenuPage.Main, true);
 
         if (pauseGameWhenOpen)
         {
             Time.timeScale = 0f;
+        }
+
+        if (overlayCanvasGroup != null)
+        {
+            if (fadeInDuration > 0f && gameObject.activeInHierarchy)
+            {
+                fadeCoroutine = StartCoroutine(AnimateOverlayFade(true, false));
+            }
+            else
+            {
+                overlayCanvasGroup.alpha = 1f;
+                SetCardScale(1f);
+            }
         }
     }
 
@@ -453,31 +502,175 @@ public class CupheadSettingsUI : MonoBehaviour
         }
     }
 
-    public void CloseSettings(bool savePrefs = true)
+    public void CloseSettings(bool savePrefs = true, bool instant = false)
     {
-        SetOverlayVisible(false);
-
-        isOpen = false;
-        if (pauseGameWhenOpen)
-        {
-            Time.timeScale = 1f;
-        }
-
         if (savePrefs)
         {
             PlayerPrefs.Save();
         }
+
+        if (pageSwitchCoroutine != null)
+        {
+            StopCoroutine(pageSwitchCoroutine);
+            pageSwitchCoroutine = null;
+        }
+        isSwitchingPage = false;
+
+        if (instant || overlayRoot == null || overlayCanvasGroup == null || fadeOutDuration <= 0f || !gameObject.activeInHierarchy)
+        {
+            if (fadeCoroutine != null)
+            {
+                StopCoroutine(fadeCoroutine);
+                fadeCoroutine = null;
+            }
+
+            isClosing = false;
+            isOpen = false;
+            SetOverlayVisible(false);
+
+            if (pauseGameWhenOpen)
+            {
+                Time.timeScale = 1f;
+            }
+            return;
+        }
+
+        if (isClosing) return;
+
+        isClosing = true;
+        if (overlayRaycaster != null)
+            overlayRaycaster.enabled = false;
+
+        if (fadeCoroutine != null)
+        {
+            StopCoroutine(fadeCoroutine);
+        }
+        fadeCoroutine = StartCoroutine(AnimateOverlayFade(false, pauseGameWhenOpen));
     }
 
-    private void SwitchPage(MenuPage page)
+    private void StopAllTransitionCoroutines()
+    {
+        if (fadeCoroutine != null)
+        {
+            StopCoroutine(fadeCoroutine);
+            fadeCoroutine = null;
+        }
+        if (pageSwitchCoroutine != null)
+        {
+            StopCoroutine(pageSwitchCoroutine);
+            pageSwitchCoroutine = null;
+        }
+        isSwitchingPage = false;
+    }
+
+    private IEnumerator AnimateOverlayFade(bool fadeIn, bool unpauseAfterFadeOut)
+    {
+        float duration = fadeIn ? Mathf.Max(0.01f, fadeInDuration) : Mathf.Max(0.01f, fadeOutDuration);
+        float startAlpha = overlayCanvasGroup != null ? overlayCanvasGroup.alpha : (fadeIn ? 0f : 1f);
+        float targetAlpha = fadeIn ? 1f : 0f;
+
+        float startScale = fadeIn ? 0.94f : 1f;
+        float targetScale = fadeIn ? 1f : 0.96f;
+
+        float elapsed = 0f;
+        while (elapsed < duration)
+        {
+            elapsed += Time.unscaledDeltaTime;
+            float rawT = Mathf.Clamp01(elapsed / duration);
+            float easedT = Mathf.SmoothStep(0f, 1f, rawT);
+
+            if (overlayCanvasGroup != null)
+                overlayCanvasGroup.alpha = Mathf.Lerp(startAlpha, targetAlpha, easedT);
+
+            if (useScalePop)
+                SetCardScale(Mathf.Lerp(startScale, targetScale, easedT));
+
+            yield return null;
+        }
+
+        if (overlayCanvasGroup != null)
+            overlayCanvasGroup.alpha = targetAlpha;
+
+        if (useScalePop)
+            SetCardScale(targetScale);
+
+        fadeCoroutine = null;
+
+        if (!fadeIn)
+        {
+            isClosing = false;
+            isOpen = false;
+            SetOverlayVisible(false);
+
+            if (unpauseAfterFadeOut)
+            {
+                Time.timeScale = 1f;
+            }
+        }
+    }
+
+    private void SetCardScale(float uniformScale)
+    {
+        Vector3 s = new Vector3(uniformScale, uniformScale, 1f);
+        if (cardRect != null) cardRect.localScale = s;
+        if (shadowRect != null) shadowRect.localScale = s;
+    }
+
+    private GameObject GetPageObject(MenuPage page)
+    {
+        switch (page)
+        {
+            case MenuPage.Main: return mainPageContainer;
+            case MenuPage.Audio: return audioPageContainer;
+            case MenuPage.Visual: return visualPageContainer;
+            case MenuPage.Controls: return controlsPageContainer;
+            default: return mainPageContainer;
+        }
+    }
+
+    private CanvasGroup GetPageCanvasGroup(MenuPage page)
+    {
+        switch (page)
+        {
+            case MenuPage.Main: return mainPageGroup;
+            case MenuPage.Audio: return audioPageGroup;
+            case MenuPage.Visual: return visualPageGroup;
+            case MenuPage.Controls: return controlsPageGroup;
+            default: return mainPageGroup;
+        }
+    }
+
+    private Vector2 GetCardSizeForPage(MenuPage page)
+    {
+        return (page == MenuPage.Audio) ? new Vector2(740f, 540f) : new Vector2(720f, 430f);
+    }
+
+    private void ApplyPageImmediateState(MenuPage page)
     {
         currentPage = page;
-        if (mainPageContainer != null) mainPageContainer.SetActive(page == MenuPage.Main);
-        if (audioPageContainer != null) audioPageContainer.SetActive(page == MenuPage.Audio);
-        if (visualPageContainer != null) visualPageContainer.SetActive(page == MenuPage.Visual);
-        if (controlsPageContainer != null) controlsPageContainer.SetActive(page == MenuPage.Controls);
 
-        Vector2 targetCardSize = (page == MenuPage.Audio) ? new Vector2(740f, 540f) : new Vector2(720f, 430f);
+        MenuPage[] allPages = { MenuPage.Main, MenuPage.Audio, MenuPage.Visual, MenuPage.Controls };
+        for (int i = 0; i < allPages.Length; i++)
+        {
+            MenuPage p = allPages[i];
+            bool active = (p == page);
+            GameObject pageObj = GetPageObject(p);
+            CanvasGroup cg = GetPageCanvasGroup(p);
+
+            if (pageObj != null)
+            {
+                pageObj.SetActive(active);
+                pageObj.transform.localScale = Vector3.one;
+            }
+            if (cg != null)
+            {
+                cg.alpha = active ? 1f : 0f;
+                cg.interactable = active;
+                cg.blocksRaycasts = active;
+            }
+        }
+
+        Vector2 targetCardSize = GetCardSizeForPage(page);
         if (cardRect != null) cardRect.sizeDelta = targetCardSize;
         if (shadowRect != null) shadowRect.sizeDelta = targetCardSize;
 
@@ -490,6 +683,147 @@ public class CupheadSettingsUI : MonoBehaviour
             selectedAudioRow = 0;
             RefreshAudioRowHighlight();
         }
+    }
+
+    private void SwitchPage(MenuPage targetPage, bool instant = false)
+    {
+        if (instant || pageTransitionDuration <= 0f || !gameObject.activeInHierarchy || currentPage == targetPage)
+        {
+            if (pageSwitchCoroutine != null)
+            {
+                StopCoroutine(pageSwitchCoroutine);
+                pageSwitchCoroutine = null;
+            }
+            isSwitchingPage = false;
+            ApplyPageImmediateState(targetPage);
+            return;
+        }
+
+        if (isSwitchingPage) return;
+
+        pageSwitchCoroutine = StartCoroutine(AnimatePageSwitch(currentPage, targetPage));
+    }
+
+    private IEnumerator AnimatePageSwitch(MenuPage fromPage, MenuPage toPage)
+    {
+        isSwitchingPage = true;
+
+        GameObject fromObj = GetPageObject(fromPage);
+        CanvasGroup fromGroup = GetPageCanvasGroup(fromPage);
+        GameObject toObj = GetPageObject(toPage);
+        CanvasGroup toGroup = GetPageCanvasGroup(toPage);
+
+        Vector2 startCardSize = cardRect != null ? cardRect.sizeDelta : GetCardSizeForPage(fromPage);
+        Vector2 endCardSize = GetCardSizeForPage(toPage);
+
+        float halfDuration = Mathf.Max(0.02f, pageTransitionDuration * 0.5f);
+
+        // Khóa tương tác cả 2 trang trong lúc chuyển cảnh
+        if (fromGroup != null)
+        {
+            fromGroup.interactable = false;
+            fromGroup.blocksRaycasts = false;
+        }
+        if (toGroup != null)
+        {
+            toGroup.interactable = false;
+            toGroup.blocksRaycasts = false;
+        }
+
+        // Giai đoạn 1: Fade Out trang hiện tại + bắt đầu co giãn kích thước thẻ
+        float elapsedOut = 0f;
+        while (elapsedOut < halfDuration)
+        {
+            elapsedOut += Time.unscaledDeltaTime;
+            float rawT = Mathf.Clamp01(elapsedOut / halfDuration);
+            float easedT = Mathf.SmoothStep(0f, 1f, rawT);
+
+            if (fromGroup != null)
+                fromGroup.alpha = Mathf.Lerp(1f, 0f, easedT);
+
+            if (useScalePop && fromObj != null)
+            {
+                float s = Mathf.Lerp(1f, 0.96f, easedT);
+                fromObj.transform.localScale = new Vector3(s, s, 1f);
+            }
+
+            // Nửa đầu của quá trình co giãn thẻ (0 -> 0.5)
+            Vector2 currentSize = Vector2.Lerp(startCardSize, endCardSize, easedT * 0.5f);
+            if (cardRect != null) cardRect.sizeDelta = currentSize;
+            if (shadowRect != null) shadowRect.sizeDelta = currentSize;
+
+            yield return null;
+        }
+
+        // Đổi trang tại điểm giữa khi alpha đã về 0
+        if (fromObj != null)
+        {
+            fromObj.SetActive(false);
+            fromObj.transform.localScale = Vector3.one;
+        }
+
+        currentPage = toPage;
+        if (toPage == MenuPage.Main)
+        {
+            RefreshMainMenuHighlight();
+        }
+        else if (toPage == MenuPage.Audio)
+        {
+            selectedAudioRow = 0;
+            RefreshAudioRowHighlight();
+        }
+
+        if (toObj != null)
+        {
+            toObj.SetActive(true);
+            toObj.transform.localScale = useScalePop ? new Vector3(0.96f, 0.96f, 1f) : Vector3.one;
+        }
+        if (toGroup != null)
+        {
+            toGroup.alpha = 0f;
+        }
+
+        // Giai đoạn 2: Fade In trang mới + hoàn tất co giãn kích thước thẻ
+        float elapsedIn = 0f;
+        while (elapsedIn < halfDuration)
+        {
+            elapsedIn += Time.unscaledDeltaTime;
+            float rawT = Mathf.Clamp01(elapsedIn / halfDuration);
+            float easedT = Mathf.SmoothStep(0f, 1f, rawT);
+
+            if (toGroup != null)
+                toGroup.alpha = Mathf.Lerp(0f, 1f, easedT);
+
+            if (useScalePop && toObj != null)
+            {
+                float s = Mathf.Lerp(0.96f, 1f, easedT);
+                toObj.transform.localScale = new Vector3(s, s, 1f);
+            }
+
+            // Nửa sau của quá trình co giãn thẻ (0.5 -> 1.0)
+            Vector2 currentSize = Vector2.Lerp(startCardSize, endCardSize, 0.5f + easedT * 0.5f);
+            if (cardRect != null) cardRect.sizeDelta = currentSize;
+            if (shadowRect != null) shadowRect.sizeDelta = currentSize;
+
+            yield return null;
+        }
+
+        // Chốt trạng thái cuối cùng
+        if (cardRect != null) cardRect.sizeDelta = endCardSize;
+        if (shadowRect != null) shadowRect.sizeDelta = endCardSize;
+
+        if (toObj != null)
+            toObj.transform.localScale = Vector3.one;
+
+        if (toGroup != null)
+        {
+            toGroup.alpha = 1f;
+            toGroup.interactable = true;
+            toGroup.blocksRaycasts = true;
+        }
+
+        pageSwitchCoroutine = null;
+        isSwitchingPage = false;
     }
 
     private void RefreshMainMenuHighlight()
@@ -507,22 +841,35 @@ public class CupheadSettingsUI : MonoBehaviour
 
     private void ExecuteMainMenuSelection(int index)
     {
+        if (isSwitchingPage || isClosing) return;
         if (index < 0 || index >= activeMainMenuItems.Count) return;
 
         string action = activeMainMenuItems[index];
         switch (action)
         {
             case "AUDIO":
-                SwitchPage(MenuPage.Audio);
+                SwitchPage(MenuPage.Audio, false);
                 break;
             case "VISUAL":
-                SwitchPage(MenuPage.Visual);
+                SwitchPage(MenuPage.Visual, false);
                 break;
             case "CONTROLS":
-                SwitchPage(MenuPage.Controls);
+                SwitchPage(MenuPage.Controls, false);
+                break;
+            case "TUTORIAL":
+                CloseSettings(true, true);
+                CupheadTutorialPopup.OpenTutorialFromSettings(() =>
+                {
+                    if (this != null && gameObject.activeInHierarchy)
+                    {
+                        OpenSettings();
+                    }
+                });
                 break;
             case "RESTART":
                 PlayerPrefs.Save();
+                StopAllTransitionCoroutines();
+                isClosing = false;
                 isOpen = false;
                 Time.timeScale = 1f;
                 Time.fixedDeltaTime = 0.02f;
@@ -533,16 +880,14 @@ public class CupheadSettingsUI : MonoBehaviour
                 ReturnToMainScene();
                 break;
             case "BACK":
-                CloseSettings(true);
+                CloseSettings(true, false);
                 break;
         }
     }
 
     public void ReturnToMainScene()
     {
-        PlayerPrefs.Save();
-        SetOverlayVisible(false);
-        isOpen = false;
+        CloseSettings(true, true);
 
         Time.timeScale = 1f;
         Time.fixedDeltaTime = 0.02f;
@@ -593,6 +938,10 @@ public class CupheadSettingsUI : MonoBehaviour
         overlayCanvas = overlayRoot.AddComponent<Canvas>();
         overlayCanvas.overrideSorting = true;
         overlayCanvas.sortingOrder = 100;
+
+        overlayCanvasGroup = overlayRoot.AddComponent<CanvasGroup>();
+        overlayCanvasGroup.alpha = 0f;
+
         overlayRaycaster = overlayRoot.AddComponent<GraphicRaycaster>();
 
         Image backdropImg = overlayRoot.AddComponent<Image>();
@@ -640,10 +989,10 @@ public class CupheadSettingsUI : MonoBehaviour
 
         BuildCardFooter(cardObj.transform);
 
-        mainPageContainer = CreatePageContainer("MainMenuPage", cardObj.transform);
-        audioPageContainer = CreatePageContainer("AudioPage", cardObj.transform);
-        visualPageContainer = CreatePageContainer("VisualPage", cardObj.transform);
-        controlsPageContainer = CreatePageContainer("ControlsPage", cardObj.transform);
+        mainPageContainer = CreatePageContainer("MainMenuPage", cardObj.transform, out mainPageGroup);
+        audioPageContainer = CreatePageContainer("AudioPage", cardObj.transform, out audioPageGroup);
+        visualPageContainer = CreatePageContainer("VisualPage", cardObj.transform, out visualPageGroup);
+        controlsPageContainer = CreatePageContainer("ControlsPage", cardObj.transform, out controlsPageGroup);
 
         BuildMainMenuPage(mainPageContainer.transform);
         BuildAudioPage(audioPageContainer.transform);
@@ -651,7 +1000,7 @@ public class CupheadSettingsUI : MonoBehaviour
         BuildControlsPage(controlsPageContainer.transform);
     }
 
-    private GameObject CreatePageContainer(string pageName, Transform parent)
+    private GameObject CreatePageContainer(string pageName, Transform parent, out CanvasGroup pageGroup)
     {
         GameObject page = new GameObject(pageName);
         page.transform.SetParent(parent, false);
@@ -660,6 +1009,9 @@ public class CupheadSettingsUI : MonoBehaviour
         rect.anchorMax = Vector2.one;
         rect.offsetMin = new Vector2(36f, 54f);
         rect.offsetMax = new Vector2(-36f, -26f);
+
+        pageGroup = page.AddComponent<CanvasGroup>();
+        pageGroup.alpha = 1f;
         return page;
     }
 
@@ -716,18 +1068,23 @@ public class CupheadSettingsUI : MonoBehaviour
             activeMainMenuItems.Add("RESTART");
             activeMainMenuItems.Add("HOME");
         }
+        else
+        {
+            activeMainMenuItems.Add("TUTORIAL");
+        }
         activeMainMenuItems.Add("BACK");
 
+        int itemCount = activeMainMenuItems.Count;
         VerticalLayoutGroup vlg = parent.gameObject.AddComponent<VerticalLayoutGroup>();
         vlg.childAlignment = TextAnchor.MiddleCenter;
-        vlg.spacing = showGameplayOptions ? 5f : 12f;
+        vlg.spacing = itemCount >= 6 ? 5f : (itemCount == 5 ? 8f : 12f);
         vlg.childControlWidth = true;
         vlg.childControlHeight = false;
         vlg.childForceExpandWidth = true;
         vlg.childForceExpandHeight = false;
 
-        float rowHeight = showGameplayOptions ? 45f : 56f;
-        float itemFontSize = showGameplayOptions ? 34f : 38f;
+        float rowHeight = itemCount >= 6 ? 45f : (itemCount == 5 ? 50f : 56f);
+        float itemFontSize = itemCount >= 6 ? 34f : (itemCount == 5 ? 36f : 38f);
 
         for (int i = 0; i < activeMainMenuItems.Count; i++)
         {
@@ -747,6 +1104,7 @@ public class CupheadSettingsUI : MonoBehaviour
             btn.transition = Selectable.Transition.None;
             btn.onClick.AddListener(() =>
             {
+                if (isSwitchingPage || isClosing) return;
                 selectedMainIndex = capturedIndex;
                 RefreshMainMenuHighlight();
                 ExecuteMainMenuSelection(capturedIndex);
@@ -756,6 +1114,7 @@ public class CupheadSettingsUI : MonoBehaviour
             EventTrigger.Entry enterEntry = new EventTrigger.Entry { eventID = EventTriggerType.PointerEnter };
             enterEntry.callback.AddListener(_ =>
             {
+                if (isSwitchingPage || isClosing) return;
                 selectedMainIndex = capturedIndex;
                 RefreshMainMenuHighlight();
             });
@@ -1038,7 +1397,7 @@ public class CupheadSettingsUI : MonoBehaviour
 
         Button btn = backObj.AddComponent<Button>();
         btn.transition = Selectable.Transition.None;
-        btn.onClick.AddListener(() => SwitchPage(MenuPage.Main));
+        btn.onClick.AddListener(() => SwitchPage(MenuPage.Main, false));
     }
 
     private TextMeshProUGUI CreateVintageText(string name, Transform parent, string content, float fontSize, Color color, FontStyles style)

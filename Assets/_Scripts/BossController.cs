@@ -796,6 +796,17 @@ public class BossController : MonoBehaviour
 
         yield return StartCoroutine(PlayRoarSequence());
 
+        // Tự động hiển thị Pop-up hướng dẫn Parry của Boss này trước khi vào trận
+        if (CupheadTutorialPopup.Instance != null)
+        {
+            bool tutorialDone = false;
+            CupheadTutorialPopup.ShowBossParryTutorial(this, false, () => tutorialDone = true);
+            while (!tutorialDone && CupheadTutorialPopup.IsTutorialOpen)
+            {
+                yield return null;
+            }
+        }
+
         if (bossHpContainer != null) bossHpContainer.SetActive(true);
         isFighting = true;
         previousFramePos = transform.position;

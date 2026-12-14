@@ -884,6 +884,7 @@ GameObject:
   - component: {fileID: 2012226786}
   - component: {fileID: 2012226787}
   - component: {fileID: 2012226788}
+  - component: {fileID: 2012226789}
   m_Layer: 0
   m_Name: MainMagnager
   m_TagString: Untagged
@@ -909,6 +910,10 @@ MonoBehaviour:
   togglePauseKey: 27
   customVintageFont: {fileID: 11400000, guid: 8f586378b4e144a9851e7b34d9b748ee, type: 2}
   pauseGameWhenOpen: 1
+  fadeInDuration: 0.22
+  fadeOutDuration: 0.18
+  pageTransitionDuration: 0.22
+  useScalePop: 1
   backdropDimColor: {r: 0.03, g: 0.03, b: 0.03, a: 0.78}
   cardPaperColor: {r: 0.92, g: 0.87, b: 0.77, a: 1}
   cardBorderColor: {r: 0.17, g: 0.15, b: 0.13, a: 1}
@@ -1093,6 +1098,57 @@ MonoBehaviour:
   forceLandscapeOrientation: 1
   startButton: {fileID: 0}
   useLoadingScreen: 1
+  enableCupheadButtonEffects: 1
+  buttonHoverScale: 1.07
+  buttonPressScale: 0.94
+  modalFadeInDuration: 0.22
+  modalFadeOutDuration: 0.18
+  buttonHoverEvent:
+    Guid:
+      Data1: 0
+      Data2: 0
+      Data3: 0
+      Data4: 0
+    Path: 
+  buttonClickEvent:
+    Guid:
+      Data1: 0
+      Data2: 0
+      Data3: 0
+      Data4: 0
+    Path: 
+--- !u!114 &2012226789
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2012226780}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: e19a2f3da773db24e873dc7c87d8df0b, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::CupheadTutorialPopup
+  showFrequency: 1
+  autoShowOnFirstMainScene: 1
+  mainSceneName: MainScene
+  gameplaySceneName: MainGameplay
+  helpButton: {fileID: 0}
+  mainRibbonTitle: HOW TO PLAY
+  tutorialSteps: []
+  flipAllBossSpritesX: 1
+  defaultBossParrySprite: {fileID: 0}
+  bossParryTutorials: []
+  fadeInDuration: 0.22
+  fadeOutDuration: 0.16
+  useScalePop: 1
+  customVintageFont: {fileID: 0}
+  backdropDimColor: {r: 0.03, g: 0.03, b: 0.03, a: 0.82}
+  cardPaperColor: {r: 0.95, g: 0.9, b: 0.78, a: 1}
+  cardBorderColor: {r: 0.11, g: 0.06, b: 0.04, a: 1}
+  ribbonCrimsonColor: {r: 0.74, g: 0.12, b: 0.11, a: 1}
+  ribbonGoldColor: {r: 0.95, g: 0.76, b: 0.26, a: 1}
+  bodyTextColor: {r: 0.14, g: 0.1, b: 0.08, a: 1}
 --- !u!1 &2086283269
 GameObject:
   m_ObjectHideFlags: 0

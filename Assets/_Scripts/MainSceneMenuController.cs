@@ -73,11 +73,15 @@ public class MainSceneMenuController : MonoBehaviour
     {
         if (isTransitioning) return;
 
-        if (IsOptionsOpen())
-        {
-            if (Input.GetKeyDown(KeyCode.Escape)) CloseOptions();
+        // Khóa điều hướng khi Tutorial đang mở (hoặc vừa đóng trong 0.2s) hoặc bảng chọn Stage/Booster đang mở
+        if (CupheadTutorialPopup.IsTutorialOpen || CupheadTutorialPopup.WasRecentlyClosed(0.2f))
             return;
-        }
+
+        if (HomeScreenController.IsStageBoosterSelectionOpen)
+            return;
+
+        if (IsOptionsOpen())
+            return;
 
         if (Input.GetKeyDown(KeyCode.Escape) && !string.IsNullOrEmpty(titleHomeSceneName))
         {
