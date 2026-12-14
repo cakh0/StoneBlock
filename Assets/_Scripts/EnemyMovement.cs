@@ -9,8 +9,10 @@ public class EnemyMovement : MonoBehaviour
     [Tooltip("Giới hạn tốc độ tuyệt đối tối đa sau khi nhân hệ số Endless")]
     public float maxAbsoluteSpeed = 16f;
 
-    [Header("Va chạm với Sprite Player")]
+    [Header("Va chạm & Lọt quái qua HitZone")]
     public int damageToPlayer = 1;
+    [Tooltip("Trừ máu ngay khi quái lọt qua khỏi mép trái của HitZone (khớp Tutorial)")]
+    public bool damageImmediatelyOnPassHitZone = true;
     [Tooltip("Tỷ lệ thu gọn vùng va chạm theo chiều ngang của Sprite Player (0.75 = chạm sát thân mới tính)")]
     [Range(0.2f, 1.5f)] public float spriteHitboxScaleX = 0.75f;
     [Tooltip("Tỷ lệ thu gọn vùng va chạm theo chiều dọc của Sprite Player (0.75 = chỉ tính khi cùng làn)")]
@@ -28,9 +30,12 @@ public class EnemyMovement : MonoBehaviour
     private float appliedMultiplier = 1f;
     private bool allowRealtimeSync = true;
     private bool hasDealtDamage = false;
+    private bool hasMissedHitZone = false;
     private bool isBossProjectile = false;
+    private HitZone assignedHitZone;
 
     public float EffectiveMoveSpeed => Mathf.Min(maxAbsoluteSpeed, moveSpeed * appliedMultiplier);
+    public bool HasMissedHitZone => hasMissedHitZone;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
     private static void ResetStaticCache()
@@ -50,6 +55,7 @@ public class EnemyMovement : MonoBehaviour
         }
 
         EnsurePlayerAndBoundsCached();
+        assignedHitZone = HitZone.GetClosestZoneForY(transform.position.y);
     }
 
     private void EnsurePlayerAndBoundsCached()
@@ -115,26 +121,51 @@ public class EnemyMovement : MonoBehaviour
             EnsurePlayerAndBoundsCached();
         }
 
-        // 1. Va chạm trực tiếp vào Sprite Player (cùng làn) -> trừ HP và biến mất ngay
-        if (!hasDealtDamage && IsTouchingActivePlayerSprite())
+        if (assignedHitZone == null)
         {
-            hasDealtDamage = true;
-            HideRenderers();
+            assignedHitZone = HitZone.GetClosestZoneForY(transform.position.y);
+        }
 
-            if (PlayerHealth.Instance != null)
+        // 1. Kiểm tra quái đã lọt qua khỏi vùng đánh của HitZone chưa -> báo MISS, reset Combo & trừ máu
+        if (!hasMissedHitZone && assignedHitZone != null)
+        {
+            float missThresholdX = assignedHitZone.transform.position.x - assignedHitZone.goodRange;
+            if (transform.position.x < missThresholdX)
             {
-                PlayerHealth.Instance.TakeDamage(damageToPlayer);
+                TriggerMissedEnemy(applyDamageNow: damageImmediatelyOnPassHitZone);
+            }
+        }
+
+        // 2. Va chạm trực tiếp vào Sprite Player (cùng làn) -> nếu chưa trừ máu thì trừ máu và biến mất ngay
+        if (IsTouchingActivePlayerSprite())
+        {
+            if (!hasMissedHitZone)
+            {
+                TriggerMissedEnemy(applyDamageNow: true);
+            }
+            else if (!hasDealtDamage)
+            {
+                hasDealtDamage = true;
+                if (PlayerHealth.Instance != null)
+                {
+                    PlayerHealth.Instance.TakeDamage(damageToPlayer);
+                }
             }
 
+            HideRenderers();
             Destroy(gameObject);
             return;
         }
 
-        // 2. Không tap trúng và không chạm Player -> chạy khuất khỏi rìa trái màn hình 20:9 rồi trừ HP và biến mất
+        // 3. Chạy khuất khỏi rìa trái màn hình 20:9 -> đảm bảo trừ máu nếu chưa trừ và hủy object
         float exitX = Mathf.Min(destroyX, cachedLeftExitX);
         if (transform.position.x <= exitX)
         {
-            if (!hasDealtDamage)
+            if (!hasMissedHitZone)
+            {
+                TriggerMissedEnemy(applyDamageNow: true);
+            }
+            else if (!hasDealtDamage)
             {
                 hasDealtDamage = true;
                 if (PlayerHealth.Instance != null)
@@ -144,6 +175,30 @@ public class EnemyMovement : MonoBehaviour
             }
 
             Destroy(gameObject);
+        }
+    }
+
+    private void TriggerMissedEnemy(bool applyDamageNow)
+    {
+        if (hasMissedHitZone) return;
+        hasMissedHitZone = true;
+
+        if (assignedHitZone != null)
+        {
+            assignedHitZone.NotifyEnemyMissed(transform.position);
+        }
+        else if (ScoreManager.Instance != null)
+        {
+            ScoreManager.Instance.RegisterMiss();
+        }
+
+        if (applyDamageNow && !hasDealtDamage)
+        {
+            hasDealtDamage = true;
+            if (PlayerHealth.Instance != null)
+            {
+                PlayerHealth.Instance.TakeDamage(damageToPlayer);
+            }
         }
     }
 

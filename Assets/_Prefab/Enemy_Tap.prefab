@@ -31,7 +31,7 @@ Transform:
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
   m_LocalPosition: {x: -1.10822, y: -0.42194, z: 0}
-  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_LocalScale: {x: 2, y: 2, z: 2}
   m_ConstrainProportionsScale: 1
   m_Children: []
   m_Father: {fileID: 0}
@@ -194,9 +194,10 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: db2aef43e58759a4e907bea7bf13128a, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::EnemyMovement
-  moveSpeed: 6.5
+  moveSpeed: 9
   maxAbsoluteSpeed: 13
   damageToPlayer: 1
+  damageImmediatelyOnPassHitZone: 1
   spriteHitboxScaleX: 0.75
   spriteHitboxScaleY: 0.75
   destroyX: -11.5

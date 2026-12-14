@@ -62,13 +62,25 @@ public class BossData : ScriptableObject
     [Tooltip("Tự động tăng nhẹ độ khó theo Stage Number (vẫn tôn trọng mức Song BPM bạn đã đặt)")]
     public bool autoScaleDifficultyByStage = true;
 
-    [Header("5. Chỉ số chiến đấu của Boss")]
+    [Header("5. Cơ chế Boss Lao Lên Cận Chiến (Muse Dash Rush)")]
+    [Tooltip("Cho phép Boss lao lên sát HitZone và tung chuỗi đòn cận chiến theo nhịp")]
+    public bool enableMeleeRush = true;
+    [Tooltip("Số lượt bắn từ xa tối thiểu trước khi Boss lao lên áp sát")]
+    [Range(1, 10)] public int shotsBeforeMeleeRush = 3;
+    [Tooltip("Tỉ lệ kích hoạt pha lao lên cận chiến sau khi đủ lượt bắn")]
+    [Range(0f, 1f)] public float meleeRushChance = 0.55f;
+    [Tooltip("Số nhát đánh tối thiểu trong 1 chuỗi cận chiến")]
+    [Range(2, 10)] public int meleeStrikesMin = 3;
+    [Tooltip("Số nhát đánh tối đa trong 1 chuỗi cận chiến")]
+    [Range(2, 12)] public int meleeStrikesMax = 5;
+
+    [Header("6. Chỉ số chiến đấu của Boss")]
     public int maxHP = 12;
     public float fireInterval = 1.1f;
     public float bulletSpeed = 9.5f;
     [Range(0.1f, 0.8f)] public float parryChance = 0.35f;
 
-    [Header("6. Đạn & Tiếng gầm riêng của Boss")]
+    [Header("7. Đạn & Tiếng gầm riêng của Boss")]
     public Sprite normalBulletSprite;
     public Sprite parryBulletSprite;
     [Tooltip("Hệ số phóng to/thu nhỏ đạn riêng cho màn này (1 = mặc định, 0.5 = nhỏ một nửa, 2 = to gấp đôi)")]
@@ -94,7 +106,6 @@ public class BossData : ScriptableObject
         float baseBpm = Mathf.Clamp(songBpm, 60f, 220f);
         if (!autoScaleDifficultyByStage) return baseBpm;
 
-        // Tăng tối đa +20% theo Stage dựa trên chính BPM bạn cấu hình (không ép 80 BPM lên 115 BPM)
         float diff = GetDifficultyFactor();
         return Mathf.Clamp(baseBpm * Mathf.Lerp(1.0f, 1.20f, diff), 60f, 220f);
     }
@@ -104,8 +115,6 @@ public class BossData : ScriptableObject
         float bpm = GetEffectiveBpm();
         float oneBeatSeconds = 60f / bpm;
 
-        // 80 BPM -> oneBeat = 0.75s -> giãn cách bắn ~ 1.28s (vừa phải, dễ đọc)
-        // 160 BPM -> oneBeat = 0.375s -> giãn cách bắn ~ 0.52s (nhanh, dồn dập)
         float diff = GetDifficultyFactor();
         float beatsPerShot = autoScaleDifficultyByStage
             ? Mathf.Lerp(1.70f, 1.15f, diff)

@@ -47,9 +47,17 @@ public class MainSceneMenuController : MonoBehaviour
     private int currentIndex = 0;
     private bool isTransitioning = false;
 
+    void OnEnable()
+    {
+        isTransitioning = false;
+        Time.timeScale = 1f;
+    }
+
     void Start()
     {
+        isTransitioning = false;
         Time.timeScale = 1f;
+        EnsureSingleActiveEventSystem();
 
         ResolveCanvasAndFont();
         ResolveCupheadSettings();
@@ -67,6 +75,30 @@ public class MainSceneMenuController : MonoBehaviour
         }
 
         BindMenuItems();
+    }
+
+    private void EnsureSingleActiveEventSystem()
+    {
+        EventSystem[] systems = FindObjectsByType<EventSystem>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+        if (systems.Length == 0)
+        {
+            GameObject esObj = new GameObject("EventSystem");
+            esObj.AddComponent<EventSystem>();
+            esObj.AddComponent<StandaloneInputModule>();
+            return;
+        }
+
+        EventSystem primary = EventSystem.current != null ? EventSystem.current : systems[0];
+        if (!primary.gameObject.activeSelf) primary.gameObject.SetActive(true);
+        primary.enabled = true;
+
+        for (int i = 0; i < systems.Length; i++)
+        {
+            if (systems[i] != null && systems[i] != primary)
+            {
+                systems[i].gameObject.SetActive(false);
+            }
+        }
     }
 
     void Update()
@@ -261,6 +293,7 @@ public class MainSceneMenuController : MonoBehaviour
             int capturedIdx = i;
             EventTrigger trigger = btn.gameObject.GetComponent<EventTrigger>();
             if (trigger == null) trigger = btn.gameObject.AddComponent<EventTrigger>();
+            trigger.triggers.Clear();
 
             EventTrigger.Entry enterEntry = new EventTrigger.Entry { eventID = EventTriggerType.PointerEnter };
             enterEntry.callback.AddListener(_ => SetSelectedIndex(capturedIdx, true));
@@ -320,18 +353,23 @@ public class MainSceneMenuController : MonoBehaviour
     public void OnClickStart()
     {
         if (isTransitioning) return;
-        isTransitioning = true;
 
         PlayOneShot(menuConfirmSfx);
 
-        // Gọi qua HomeScreenController để vào trận với đúng Stage & Booster đang chọn
+        // Gọi qua HomeScreenController để mở chọn Stage/Booster hoặc vào trận
         HomeScreenController stageController = FindFirstObjectByType<HomeScreenController>();
         if (stageController != null)
         {
             stageController.StartGame();
+            // Chỉ khóa isTransitioning nếu thực sự đang chuyển scene (không mở popup chọn màn)
+            if (!HomeScreenController.IsStageBoosterSelectionOpen)
+            {
+                isTransitioning = true;
+            }
             return;
         }
 
+        isTransitioning = true;
         CupheadLoadingTransition.LoadScene(gameplaySceneName, "", true);
     }
 

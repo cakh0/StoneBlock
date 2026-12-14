@@ -7,9 +7,9 @@ public class PlayerController : MonoBehaviour
 {
     public static PlayerController Instance { get; private set; }
 
-    [Header("Phím Điều Khiển (Phải giống HitZone)")]
-    public KeyCode groundKey = KeyCode.F; // Phím chém dưới đất
-    public KeyCode airKey = KeyCode.J;    // Phím chém trên không
+    [Header("Phím Điều Khiển (Đồng bộ với HitZone)")]
+    public KeyCode airKey = KeyCode.F;    // Phím chém trên không
+    public KeyCode groundKey = KeyCode.J; // Phím chém dưới đất
 
     [Header("Vị trí 2 làn (Lấy toạ độ Y)")]
     public Transform groundLane; // Kéo object Vạch Đất vào đây
@@ -30,9 +30,14 @@ public class PlayerController : MonoBehaviour
 
     void Start()
     {
+        if (HitZone.ActiveAirZone != null && HitZone.ActiveAirZone.hitKey != KeyCode.None)
+            airKey = HitZone.ActiveAirZone.hitKey;
+
+        if (HitZone.ActiveGroundZone != null && HitZone.ActiveGroundZone.hitKey != KeyCode.None)
+            groundKey = HitZone.ActiveGroundZone.hitKey;
+
         if (groundLane != null)
         {
-            // Bắt đầu game, nhân vật mặc định đứng ở mặt đất
             IsInAirLane = false;
             targetPos = new Vector3(transform.position.x, groundLane.position.y, transform.position.z);
             lastAppliedY = transform.position.y;
@@ -81,19 +86,16 @@ public class PlayerController : MonoBehaviour
         bool airPressed = WasKeyPressed(airKey) || MobileTouchInput.GetLaneDown(true);
         bool groundPressed = WasKeyPressed(groundKey) || MobileTouchInput.GetLaneDown(false);
 
-        // Bấm phím/chạm đánh trên -> Gán mục tiêu bay lên làn Air
         if (airPressed)
         {
             MoveToAirLane();
         }
-        // Bấm phím/chạm đánh dưới -> Gán mục tiêu bay xuống làn Ground
         else if (groundPressed)
         {
             MoveToGroundLane();
         }
         else if (Mathf.Abs(transform.position.y - lastAppliedY) > 0.05f)
         {
-            // Đồng bộ nếu script khác (PlayerAction / HitZone) dịch chuyển trực tiếp Y của nhân vật
             bool closerToAir = Mathf.Abs(transform.position.y - airLane.position.y) <
                                Mathf.Abs(transform.position.y - groundLane.position.y);
             IsInAirLane = closerToAir;
@@ -104,7 +106,6 @@ public class PlayerController : MonoBehaviour
             );
         }
 
-        // Lệnh Lerp giúp nhân vật lướt đi cực kỳ mượt mà thay vì giật cục (Teleport)
         Vector3 nextPos = Vector3.Lerp(transform.position, targetPos, Time.deltaTime * moveSpeed);
         transform.position = nextPos;
         lastAppliedY = nextPos.y;

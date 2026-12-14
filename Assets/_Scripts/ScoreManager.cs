@@ -10,17 +10,32 @@ public class ScoreManager : MonoBehaviour
     public TextMeshProUGUI scoreText;
     public TextMeshProUGUI comboText;
 
+    [Header("Cấu hình hiển thị Combo")]
+    [Tooltip("Tắt nếu muốn giữ hiển thị chuỗi COMBO ngay cả khi đang đánh Boss")]
+    public bool hideComboDuringBoss = false;
+
     [Header("Cấu hình thanh máu Boss")]
     [Tooltip("Chiều rộng gọn của thanh máu Boss (px)")]
     public float compactBossBarWidth = 440f;
 
     private int currentScore = 0;
     private int currentCombo = 0;
+    private int maxCombo = 0;
+
+    private int perfectCount = 0;
+    private int goodCount = 0;
+    private int missCount = 0;
+
     private bool manualBossActive = false;
     private bool cachedBossActive = false;
     private float nextBossCheckTime = 0f;
 
     public int CurrentScore => currentScore;
+    public int CurrentCombo => currentCombo;
+    public int MaxCombo => maxCombo;
+    public int PerfectCount => perfectCount;
+    public int GoodCount => goodCount;
+    public int MissCount => missCount;
 
     void Awake()
     {
@@ -29,9 +44,7 @@ public class ScoreManager : MonoBehaviour
 
     void Start()
     {
-        currentScore = 0;
-        currentCombo = 0;
-        UpdateUI();
+        ResetStats();
     }
 
     void Update()
@@ -53,6 +66,17 @@ public class ScoreManager : MonoBehaviour
         CompactBossHealthSlider();
     }
 
+    public void ResetStats()
+    {
+        currentScore = 0;
+        currentCombo = 0;
+        maxCombo = 0;
+        perfectCount = 0;
+        goodCount = 0;
+        missCount = 0;
+        UpdateUI();
+    }
+
     public void SetBossEncounterActive(bool active)
     {
         manualBossActive = active;
@@ -60,12 +84,48 @@ public class ScoreManager : MonoBehaviour
         UpdateUI();
     }
 
-    public void AddScore(int basePoints)
+    /// <summary>
+    /// Ghi nhận kết quả đánh chuẩn nhịp (PERFECT hoặc GOOD) và nhân điểm theo Combo
+    /// </summary>
+    public void RegisterHit(HitJudgmentType judgment, int basePoints)
     {
+        if (judgment == HitJudgmentType.Perfect)
+        {
+            perfectCount++;
+        }
+        else if (judgment == HitJudgmentType.Good)
+        {
+            goodCount++;
+        }
+
         currentCombo++;
+        if (currentCombo > maxCombo)
+        {
+            maxCombo = currentCombo;
+        }
+
+        // Mỗi 10 combo tăng 10% điểm thưởng
         float comboMultiplier = 1f + (currentCombo / 10) * 0.1f;
         currentScore += Mathf.RoundToInt(basePoints * comboMultiplier);
         UpdateUI();
+    }
+
+    /// <summary>
+    /// Giữ tương thích ngược với các script cũ gọi AddScore(points)
+    /// </summary>
+    public void AddScore(int basePoints)
+    {
+        HitJudgmentType inferred = basePoints >= 100 ? HitJudgmentType.Perfect : HitJudgmentType.Good;
+        RegisterHit(inferred, basePoints);
+    }
+
+    /// <summary>
+    /// Gọi khi người chơi đánh lệch vào vùng đỏ hoặc để lọt quái
+    /// </summary>
+    public void RegisterMiss()
+    {
+        missCount++;
+        ResetCombo();
     }
 
     public void ResetCombo()
@@ -97,7 +157,7 @@ public class ScoreManager : MonoBehaviour
 
         if (comboText != null)
         {
-            bool hideForBoss = manualBossActive || cachedBossActive || CheckBossEncounterActive();
+            bool hideForBoss = hideComboDuringBoss && (manualBossActive || cachedBossActive || CheckBossEncounterActive());
             comboText.gameObject.SetActive(!hideForBoss && currentCombo > 1);
             comboText.text = $"{currentCombo} COMBO!";
         }

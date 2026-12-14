@@ -85,6 +85,7 @@ public class Spawner : MonoBehaviour
 
     public float CurrentEnemySpeedMultiplier { get; private set; } = 1f;
     public int CurrentRequiredCombo => currentComboRequired;
+    public bool IsBossWaveActive => isBossWaveActive;
 
     private int currentWaveIndex = 0;
     private int lastBossPrefabIndex = -1;

@@ -123,7 +123,9 @@ public class CupheadTutorialPopup : MonoBehaviour
     private bool isClosing = false;
     private bool pausedByTutorial = false;
     private Coroutine fadeCoroutine;
+    private Coroutine delayedShowCoroutine;
     private Action onClosedCallback;
+    private int initializedSceneHandle = -1;
 
     private static Sprite paperCardSprite;
     private static Sprite borderFrameSprite;
@@ -164,21 +166,39 @@ public class CupheadTutorialPopup : MonoBehaviour
     void OnDisable()
     {
         SceneManager.sceneLoaded -= OnSceneLoaded;
+        if (delayedShowCoroutine != null)
+        {
+            StopCoroutine(delayedShowCoroutine);
+            delayedShowCoroutine = null;
+        }
+        HideImmediate();
     }
 
     void Start()
     {
-        EnsureDefault4Steps();
-        ImportSceneBossesAtRuntime();
-        BuildVintageTutorialUI();
-        BindHelpButton();
-        HideImmediate();
-
-        TryAutoShowMainSceneTutorial();
+        InitializeForActiveScene(false);
     }
 
     private void OnSceneLoaded(Scene scene, LoadSceneMode mode)
     {
+        InitializeForActiveScene(true);
+    }
+
+    private void InitializeForActiveScene(bool fromSceneLoaded)
+    {
+        int activeHandle = SceneManager.GetActiveScene().handle;
+        if (!fromSceneLoaded && initializedSceneHandle == activeHandle && overlayRoot != null)
+        {
+            return;
+        }
+        initializedSceneHandle = activeHandle;
+
+        if (delayedShowCoroutine != null)
+        {
+            StopCoroutine(delayedShowCoroutine);
+            delayedShowCoroutine = null;
+        }
+
         IsTutorialOpen = false;
         isOpen = false;
         isClosing = false;
@@ -260,15 +280,21 @@ public class CupheadTutorialPopup : MonoBehaviour
             return;
         }
 
-        StartCoroutine(DelayedMainSceneTutorialRoutine());
+        if (delayedShowCoroutine != null)
+        {
+            StopCoroutine(delayedShowCoroutine);
+        }
+        delayedShowCoroutine = StartCoroutine(DelayedMainSceneTutorialRoutine());
     }
 
     private IEnumerator DelayedMainSceneTutorialRoutine()
     {
         yield return new WaitForSecondsRealtime(0.30f);
+        delayedShowCoroutine = null;
 
         if (!IsInMainScene()) yield break;
         if (HomeScreenController.IsStageBoosterSelectionOpen) yield break;
+        if (isOpen) yield break;
 
         ShowMuseDashTutorialInternal(false, null);
     }
@@ -276,6 +302,13 @@ public class CupheadTutorialPopup : MonoBehaviour
     void Update()
     {
         if (!isOpen) return;
+
+        // Tự động phục hồi nếu overlayRoot bị hủy hoặc tắt từ bên ngoài
+        if (overlayRoot == null || !overlayRoot.activeInHierarchy)
+        {
+            HideImmediate();
+            return;
+        }
 
         AnimateActiveDiagram();
 
@@ -409,7 +442,6 @@ public class CupheadTutorialPopup : MonoBehaviour
             EnsureInstance();
         }
 
-        // Không tự động bật trong MainGameplay nữa; chỉ mở khi ở MainScene hoặc khi gọi thủ công (forceShow)
         if (!forceShow && !Instance.IsInMainScene())
         {
             onClosed?.Invoke();
@@ -562,7 +594,7 @@ public class CupheadTutorialPopup : MonoBehaviour
     }
 
     // =========================================================================
-    // FADE IN / FADE OUT ANIMATION
+    // FADE IN / FADE OUT ANIMATION (ĐÃ FIX KẸT RAYCAST Ở LẦN MỞ/TẮT THỨ 2)
     // =========================================================================
 
     private void OpenOverlayWithFade(Action onClosed)
@@ -579,10 +611,23 @@ public class CupheadTutorialPopup : MonoBehaviour
         isOpen = true;
         IsTutorialOpen = true;
 
-        if (!overlayRoot.activeSelf) overlayRoot.SetActive(true);
-        if (overlayCanvas != null) overlayCanvas.enabled = true;
-        if (overlayRaycaster != null) overlayRaycaster.enabled = true;
-        overlayRoot.transform.SetAsLastSibling();
+        if (overlayRoot != null && !overlayRoot.activeSelf)
+            overlayRoot.SetActive(true);
+
+        if (overlayCanvas != null)
+            overlayCanvas.enabled = true;
+
+        if (overlayRaycaster != null)
+            overlayRaycaster.enabled = true;
+
+        if (overlayCanvasGroup != null)
+        {
+            overlayCanvasGroup.blocksRaycasts = true;
+            overlayCanvasGroup.interactable = true;
+        }
+
+        if (overlayRoot != null)
+            overlayRoot.transform.SetAsLastSibling();
 
         // Chỉ pause timeScale nếu đang ở MainGameplay; ở MainScene giữ timeScale = 1f để UI mượt mà
         if (!IsInMainScene() && Time.timeScale > 0f)
@@ -592,6 +637,8 @@ public class CupheadTutorialPopup : MonoBehaviour
         }
         else
         {
+            if (IsInMainScene() && Time.timeScale <= 0f)
+                Time.timeScale = 1f;
             pausedByTutorial = false;
         }
 
@@ -608,18 +655,30 @@ public class CupheadTutorialPopup : MonoBehaviour
 
     public void CloseTutorial()
     {
-        if (!isOpen || isClosing) return;
+        if (!isOpen && !isClosing)
+        {
+            HideImmediate();
+            return;
+        }
+
+        if (isClosing) return;
 
         lastClosedUnscaledTime = Time.unscaledTime;
 
-        if (fadeOutDuration <= 0f || !gameObject.activeInHierarchy)
+        // Tắt chặn tia chạm ngay lập tức để không bao giờ nuốt click trên Main Screen
+        if (overlayRaycaster != null)
+            overlayRaycaster.enabled = false;
+
+        if (overlayCanvasGroup != null)
+        {
+            overlayCanvasGroup.blocksRaycasts = false;
+            overlayCanvasGroup.interactable = false;
+        }
+
+        if (fadeOutDuration <= 0f || !gameObject.activeInHierarchy || overlayRoot == null || !overlayRoot.activeInHierarchy)
         {
             HideImmediate();
-            if (pausedByTutorial)
-            {
-                Time.timeScale = 1f;
-                pausedByTutorial = false;
-            }
+            RestoreTimeScaleAfterClose();
             Action cb = onClosedCallback;
             onClosedCallback = null;
             cb?.Invoke();
@@ -627,13 +686,24 @@ public class CupheadTutorialPopup : MonoBehaviour
         }
 
         isClosing = true;
-        if (overlayRaycaster != null)
-            overlayRaycaster.enabled = false;
 
         if (fadeCoroutine != null)
             StopCoroutine(fadeCoroutine);
 
         fadeCoroutine = StartCoroutine(AnimateFade(false));
+    }
+
+    private void RestoreTimeScaleAfterClose()
+    {
+        if (pausedByTutorial)
+        {
+            Time.timeScale = 1f;
+            pausedByTutorial = false;
+        }
+        else if (IsInMainScene() && Time.timeScale <= 0f)
+        {
+            Time.timeScale = 1f;
+        }
     }
 
     private void HideImmediate()
@@ -648,9 +718,20 @@ public class CupheadTutorialPopup : MonoBehaviour
         isOpen = false;
         IsTutorialOpen = false;
 
-        if (overlayCanvasGroup != null) overlayCanvasGroup.alpha = 0f;
-        if (overlayCanvas != null) overlayCanvas.enabled = false;
+        if (overlayCanvasGroup != null)
+        {
+            overlayCanvasGroup.alpha = 0f;
+            overlayCanvasGroup.blocksRaycasts = false;
+            overlayCanvasGroup.interactable = false;
+        }
         if (overlayRaycaster != null) overlayRaycaster.enabled = false;
+        if (overlayCanvas != null) overlayCanvas.enabled = false;
+
+        // Quan trọng: SetActive(false) để backdropImg không rơi về parent Canvas và chặn click lần 2
+        if (overlayRoot != null && overlayRoot.activeSelf)
+        {
+            overlayRoot.SetActive(false);
+        }
     }
 
     private IEnumerator AnimateFade(bool fadeIn)
@@ -690,12 +771,7 @@ public class CupheadTutorialPopup : MonoBehaviour
         {
             lastClosedUnscaledTime = Time.unscaledTime;
             HideImmediate();
-
-            if (pausedByTutorial)
-            {
-                Time.timeScale = 1f;
-                pausedByTutorial = false;
-            }
+            RestoreTimeScaleAfterClose();
 
             Action cb = onClosedCallback;
             onClosedCallback = null;
@@ -735,6 +811,7 @@ public class CupheadTutorialPopup : MonoBehaviour
         Transform oldOverlay = targetCanvas.transform.Find("VintageTutorialOverlay");
         if (oldOverlay != null)
         {
+            oldOverlay.gameObject.SetActive(false);
             if (Application.isPlaying) Destroy(oldOverlay.gameObject);
             else DestroyImmediate(oldOverlay.gameObject);
         }
@@ -753,6 +830,8 @@ public class CupheadTutorialPopup : MonoBehaviour
 
         overlayCanvasGroup = overlayRoot.AddComponent<CanvasGroup>();
         overlayCanvasGroup.alpha = 0f;
+        overlayCanvasGroup.blocksRaycasts = false;
+        overlayCanvasGroup.interactable = false;
 
         overlayRaycaster = overlayRoot.AddComponent<GraphicRaycaster>();
 
@@ -1110,6 +1189,7 @@ public class CupheadTutorialPopup : MonoBehaviour
         step2SweepMarkerRect.anchoredPosition = new Vector2(0f, 6f);
         Image mImg = markerObj.AddComponent<Image>();
         mImg.color = Color.white;
+        mImg.raycastTarget = false;
 
         step2JudgeBadgeText = CreateVintageText("JudgeLiveText", parent, "PERFECT!   +100  •  COMBO UP!", 21f, ribbonGoldColor, FontStyles.Bold);
         RectTransform jRect = step2JudgeBadgeText.GetComponent<RectTransform>();
@@ -1140,6 +1220,7 @@ public class CupheadTutorialPopup : MonoBehaviour
         step3ParryBulletRect.anchoredPosition = new Vector2(40f, 8f);
 
         step3BulletImage = bulletObj.AddComponent<Image>();
+        step3BulletImage.raycastTarget = false;
         Sprite importedBullet = GetFirstImportedParryBulletSprite();
         if (importedBullet != null)
         {
@@ -1162,6 +1243,7 @@ public class CupheadTutorialPopup : MonoBehaviour
         bRect.anchoredPosition = new Vector2(245f, 8f);
 
         step3BossImage = bossObj.AddComponent<Image>();
+        step3BossImage.raycastTarget = false;
         Sprite importedBoss = GetFirstImportedBossSprite();
         if (importedBoss != null)
         {
@@ -1201,6 +1283,7 @@ public class CupheadTutorialPopup : MonoBehaviour
         r.anchoredPosition = new Vector2(0f, yOffset);
         Image img = line.AddComponent<Image>();
         img.color = color;
+        img.raycastTarget = false;
     }
 
     private void CreateHitZoneNode(Transform parent, Vector2 pos, string text, Color fillColor)
@@ -1216,6 +1299,7 @@ public class CupheadTutorialPopup : MonoBehaviour
         Image img = circle.AddComponent<Image>();
         img.sprite = GetCircleBadgeSprite();
         img.color = fillColor;
+        img.raycastTarget = false;
 
         TextMeshProUGUI lbl = CreateVintageText("Label", circle.transform, text, 15f, cardPaperColor, FontStyles.Bold);
         RectTransform lr = lbl.GetComponent<RectTransform>();
@@ -1238,6 +1322,7 @@ public class CupheadTutorialPopup : MonoBehaviour
         Image img = note.AddComponent<Image>();
         img.sprite = GetCircleBadgeSprite();
         img.color = fillColor;
+        img.raycastTarget = false;
 
         TextMeshProUGUI lbl = CreateVintageText("Label", note.transform, text, 14f, cardBorderColor, FontStyles.Bold);
         RectTransform lr = lbl.GetComponent<RectTransform>();
@@ -1261,6 +1346,7 @@ public class CupheadTutorialPopup : MonoBehaviour
 
         Image img = box.AddComponent<Image>();
         img.color = color;
+        img.raycastTarget = false;
 
         if (label == "PERFECT!")
         {
@@ -1285,6 +1371,7 @@ public class CupheadTutorialPopup : MonoBehaviour
 
         Image bg = card.AddComponent<Image>();
         bg.color = new Color(0.20f, 0.15f, 0.12f, 0.95f);
+        bg.raycastTarget = false;
 
         Outline outline = card.AddComponent<Outline>();
         outline.effectColor = titleColor;

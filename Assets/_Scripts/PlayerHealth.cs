@@ -32,6 +32,9 @@ public class PlayerHealth : MonoBehaviour
     private float parryShieldRechargeTimer = 0f;
     private int coffeeHitCounter = 0;
 
+    public int CurrentHP => currentHP;
+    public bool IsDead => isDead;
+
     void Awake()
     {
         if (Instance == null) Instance = this;
@@ -98,6 +101,7 @@ public class PlayerHealth : MonoBehaviour
         if (activeBooster == CupheadBoosterType.SmokeBomb && smokeBombCooldown <= 0f)
         {
             smokeBombCooldown = 6f;
+            HitZone.SpawnFloatingJudgement(transform.position + Vector3.up * 1.1f, "DODGED!", new Color(0.65f, 0.85f, 1f, 1f));
             if (playerSprite != null)
             {
                 StopAllCoroutines();
@@ -112,6 +116,7 @@ public class PlayerHealth : MonoBehaviour
             parryShieldReady = false;
             parryShieldRechargeTimer = 15f;
             UpdateHPUI();
+            HitZone.SpawnFloatingJudgement(transform.position + Vector3.up * 1.1f, "SHIELD BLOCK!", new Color(1f, 0.45f, 0.85f, 1f));
             if (playerSprite != null)
             {
                 StopAllCoroutines();
@@ -128,7 +133,11 @@ public class PlayerHealth : MonoBehaviour
             RuntimeManager.PlayOneShot(playerHurtEvent);
         }
 
-        gameObject.SendMessage("ResetCombo", SendMessageOptions.DontRequireReceiver);
+        // Sửa lỗi cũ: gọi trực tiếp ScoreManager.Instance thay vì SendMessage trên chính Player
+        if (ScoreManager.Instance != null)
+        {
+            ScoreManager.Instance.ResetCombo();
+        }
 
         if (playerSprite != null)
         {

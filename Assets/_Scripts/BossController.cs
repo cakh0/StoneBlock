@@ -11,6 +11,9 @@ using FMOD.Studio;
 
 public class BossController : MonoBehaviour
 {
+    public static BossController ActiveMeleeBoss { get; private set; }
+    public static bool IsAnyBossInMeleeRush => ActiveMeleeBoss != null && ActiveMeleeBoss.isInMeleeRush;
+
     [Header("Thông tin hiển thị Boss")]
     public string bossDisplayName = "KING PIGZILLA";
     public string bossThreatTitle = "THREAT LEVEL: KAIJU";
@@ -52,6 +55,32 @@ public class BossController : MonoBehaviour
     public float airHoverFrequency = 3.2f;
     [Tooltip("Bật hiệu ứng Co giãn Rubber-hose 1930s")]
     public bool enableRubberHoseSquash = true;
+
+    [Header("Cơ chế Boss lao lên đánh cận chiến (Muse Dash Rush)")]
+    [Tooltip("Bật cơ chế Boss lao vút từ phải vào sát HitZone và tung chuỗi đòn liên hoàn theo nhịp")]
+    public bool enableMeleeRush = true;
+    [Tooltip("Số lượt bắn từ xa tối thiểu trước khi Boss lao lên áp sát")]
+    [Range(1, 10)] public int minRangedShotsBeforeRush = 3;
+    [Tooltip("Tỉ lệ Boss kích hoạt pha lao lên cận chiến sau khi đủ lượt bắn")]
+    [Range(0f, 1f)] public float meleeRushChance = 0.55f;
+    [Tooltip("Khoảng cách Boss đứng bên phải tâm HitZone khi áp sát cận chiến")]
+    public float meleeEngageOffsetFromHitZone = 1.95f;
+    [Tooltip("Thời gian Boss lao từ bên phải vào sát HitZone (giây)")]
+    public float meleeDashInDuration = 0.28f;
+    [Tooltip("Thời gian Boss bị đánh văng ngược về bên phải sau chuỗi đòn (giây)")]
+    public float meleeKnockbackDuration = 0.36f;
+    [Tooltip("Số nhát đánh tối thiểu trong 1 chuỗi cận chiến")]
+    [Range(2, 10)] public int meleeStrikesMin = 3;
+    [Tooltip("Số nhát đánh tối đa trong 1 chuỗi cận chiến")]
+    [Range(2, 12)] public int meleeStrikesMax = 5;
+    [Tooltip("Cửa sổ thời gian PERFECT khi đỡ đòn cận chiến (giây)")]
+    public float meleePerfectWindow = 0.11f;
+    [Tooltip("Cửa sổ thời gian GOOD khi đỡ đòn cận chiến (giây)")]
+    public float meleeGoodWindow = 0.22f;
+    [Tooltip("Cửa sổ thời gian MISS nếu bấm quá sớm trước nhát đánh (giây)")]
+    public float meleeEarlyMissWindow = 0.34f;
+    [Tooltip("Hiển thị vòng tròn thu nhỏ báo nhịp tại HitZone khi Boss lao lên đánh")]
+    public bool showMeleeTimingRing = true;
 
     [Header("Chuyển Phase 2 khi còn <= 50% máu")]
     public bool enablePhase2Enrage = true;
@@ -164,6 +193,11 @@ public class BossController : MonoBehaviour
     private bool isHitstopActive = false;
     private bool isPhase2Active = false;
 
+    // Trạng thái Muse Dash Melee Rush
+    private bool isInMeleeRush = false;
+    private int rangedShotsSinceLastRush = 0;
+    private BossMeleeTelegraphIndicator activeMeleeIndicator;
+
     private float dynamicActionOffsetX = 0f;
     private float squashImpulse = 0f;
     private Vector3 previousFramePos;
@@ -197,6 +231,8 @@ public class BossController : MonoBehaviour
     private static readonly Color VintageCream = new Color(0.96f, 0.91f, 0.78f, 1f);
     private static readonly Color VintageGold = new Color(0.95f, 0.76f, 0.26f, 1f);
     private static readonly Color VintageCrimson = new Color(0.74f, 0.12f, 0.11f, 1f);
+
+    public bool IsInMeleeRush => isInMeleeRush;
 
     void Awake()
     {
@@ -310,6 +346,12 @@ public class BossController : MonoBehaviour
         moveSpeedMultiplier = Mathf.Max(0.5f, data.moveSpeedMultiplier);
         enablePhase2Enrage = data.enablePhase2Enrage;
         phase2EnrageTint = data.phase2EnrageTint;
+
+        enableMeleeRush = data.enableMeleeRush;
+        minRangedShotsBeforeRush = Mathf.Max(1, data.shotsBeforeMeleeRush);
+        meleeRushChance = Mathf.Clamp01(data.meleeRushChance);
+        meleeStrikesMin = Mathf.Max(2, data.meleeStrikesMin);
+        meleeStrikesMax = Mathf.Max(meleeStrikesMin, data.meleeStrikesMax);
 
         maxBossHP = Mathf.Max(1, data.maxHP);
         parriesToKillBoss = maxBossHP;
@@ -482,6 +524,25 @@ public class BossController : MonoBehaviour
         return GetGroundLaneY() + 2.5f;
     }
 
+    private Vector3 GetLaneHitZoneWorldPos(bool isAirLane)
+    {
+        Transform hz = isAirLane
+            ? (HitZone.ActiveAirZone != null ? HitZone.ActiveAirZone.transform : GameObject.Find("HitZone_Air")?.transform)
+            : (HitZone.ActiveGroundZone != null ? HitZone.ActiveGroundZone.transform : GameObject.Find("HitZone_Ground")?.transform);
+
+        if (hz != null) return hz.position;
+
+        float baseX = playerTransform != null ? playerTransform.position.x + 1.1f : -4.4f;
+        float baseY = isAirLane ? GetAirLaneY() : GetGroundLaneY();
+        return new Vector3(baseX, baseY, 0f);
+    }
+
+    private float GetMeleeEngageX()
+    {
+        Vector3 groundZonePos = GetLaneHitZoneWorldPos(false);
+        return groundZonePos.x + Mathf.Max(1.1f, meleeEngageOffsetFromHitZone);
+    }
+
     private float GetBossAudioVolume()
     {
         return GameFlowManager.Instance != null ? GameFlowManager.Instance.EffectiveBossSfxVolume : 1f;
@@ -539,6 +600,8 @@ public class BossController : MonoBehaviour
         currentWaveStep = Mathf.Max(0, waveIndex);
         fightElapsedTime = 0f;
         isPhase2Active = false;
+        isInMeleeRush = false;
+        rangedShotsSinceLastRush = 0;
         dynamicActionOffsetX = 0f;
         squashImpulse = 0f;
 
@@ -796,7 +859,6 @@ public class BossController : MonoBehaviour
 
         yield return StartCoroutine(PlayRoarSequence());
 
-        // Tự động hiển thị Pop-up hướng dẫn Parry của Boss này trước khi vào trận
         if (CupheadTutorialPopup.Instance != null)
         {
             bool tutorialDone = false;
@@ -820,6 +882,19 @@ public class BossController : MonoBehaviour
             }
 
             GetCurrentScaledCombatStats(out float activeFireInterval, out float activeBulletSpeed);
+
+            // Kiểm tra điều kiện Boss lao lên cận chiến kiểu Muse Dash
+            if (enableMeleeRush && currentBossHP > 0 && rangedShotsSinceLastRush >= minRangedShotsBeforeRush)
+            {
+                float effectiveRushChance = isPhase2Active ? Mathf.Min(0.95f, meleeRushChance + 0.15f) : meleeRushChance;
+                if (UnityEngine.Random.value < effectiveRushChance)
+                {
+                    rangedShotsSinceLastRush = 0;
+                    yield return StartCoroutine(BossMeleeRushRoutine(activeFireInterval));
+                    if (!isFighting || currentBossHP <= 0) break;
+                    continue;
+                }
+            }
 
             float waveProgress = enableEndlessBossScaling ? GetWaveProgressionRatio() : 0f;
             float effectiveDoubleLaneChance = (isStageBossEncounter && activeStageBossData != null)
@@ -879,6 +954,8 @@ public class BossController : MonoBehaviour
                 else
                     FireSingleLaneBullet(shootAirLane, targetLaneY, activeBulletSpeed);
 
+                rangedShotsSinceLastRush++;
+
                 bool isInAir = targetBossY > groundRestY + 0.15f;
                 float remainingCooldown = Mathf.Max(0.18f, activeFireInterval - telegraphTime);
                 float cooldownElapsed = 0f;
@@ -935,6 +1012,8 @@ public class BossController : MonoBehaviour
                         FireDoubleLaneVolley(airY, groundY, activeBulletSpeed);
                     else
                         FireSingleLaneBullet(true, airY, activeBulletSpeed);
+
+                    rangedShotsSinceLastRush++;
 
                     float fallDownTime = Mathf.Clamp(activeFireInterval * 0.36f, 0.16f, 0.32f);
                     float fallElapsed = 0f;
@@ -997,6 +1076,7 @@ public class BossController : MonoBehaviour
                     dynamicActionOffsetX = lungeTarget;
                     squashImpulse = -0.15f;
                     FireSingleLaneBullet(false, groundY, activeBulletSpeed);
+                    rangedShotsSinceLastRush++;
 
                     float remainingCooldown = Mathf.Max(0.18f, activeFireInterval - telegraphTime);
                     float cooldownElapsed = 0f;
@@ -1013,6 +1093,291 @@ public class BossController : MonoBehaviour
                     }
                 }
             }
+        }
+    }
+
+    /// <summary>
+    /// Chuỗi hành động Boss lao lên áp sát HitZone và tung đòn cận chiến liên hoàn theo nhịp (Muse Dash Rush)
+    /// </summary>
+    private IEnumerator BossMeleeRushRoutine(float currentBeatInterval)
+    {
+        isInMeleeRush = true;
+        ActiveMeleeBoss = this;
+
+        int minStrikes = Mathf.Max(2, meleeStrikesMin);
+        int maxStrikes = Mathf.Max(minStrikes, meleeStrikesMax);
+        if (isPhase2Active) maxStrikes += 1;
+        int strikeCount = UnityEngine.Random.Range(minStrikes, maxStrikes + 1);
+
+        // 1. Lấy đà & báo hiệu trước khi lao lên
+        PlayBossEvent(roarEvent);
+        RoarShockwave.Spawn(transform.TransformPoint(mouthOffset), VintageGold, 11f, 0.45f);
+
+        Vector3 preDashPos = transform.position;
+        Vector3 pullbackPos = new Vector3(preDashPos.x + 1.15f, GetGroundLaneY() + bossGroundYOffset, 0f);
+        float windupPreDash = 0.24f;
+        float tWindup = 0f;
+
+        while (tWindup < windupPreDash && isFighting && currentBossHP > 0)
+        {
+            float dt = Time.deltaTime;
+            tWindup += dt;
+            fightElapsedTime += dt;
+
+            float p = Mathf.Clamp01(tWindup / windupPreDash);
+            transform.position = Vector3.Lerp(preDashPos, pullbackPos, Mathf.SmoothStep(0f, 1f, p));
+            squashImpulse = Mathf.Lerp(0f, 0.16f, p);
+            ApplyCupheadRubberHoseMotion(dt);
+            yield return null;
+        }
+
+        // 2. Lao vút từ bên phải vào sát vị trí cận chiến trước HitZone
+        float engageX = GetMeleeEngageX();
+        float groundBossY = GetGroundLaneY() + bossGroundYOffset;
+        Vector3 engageGroundPos = new Vector3(engageX, groundBossY, 0f);
+
+        float dashElapsed = 0f;
+        float safeDashDur = Mathf.Max(0.14f, meleeDashInDuration);
+        Vector3 dashStartPos = transform.position;
+
+        while (dashElapsed < safeDashDur && isFighting && currentBossHP > 0)
+        {
+            float dt = Time.deltaTime;
+            dashElapsed += dt;
+            fightElapsedTime += dt;
+
+            float p = Mathf.Clamp01(dashElapsed / safeDashDur);
+            float easeOut = 1f - Mathf.Pow(1f - p, 3f);
+            transform.position = Vector3.Lerp(dashStartPos, engageGroundPos, easeOut);
+            squashImpulse = -0.18f * (1f - p);
+            ApplyCupheadRubberHoseMotion(dt);
+            yield return null;
+        }
+
+        transform.position = engageGroundPos;
+        RoarShockwave.Spawn(engageGroundPos + Vector3.left * 0.7f, shockwaveColor, 8.5f, 0.35f);
+
+        // 3. Tung chuỗi đòn cận chiến liên hoàn theo nhịp (Air / Ground)
+        int successfulParries = 0;
+        float strikeCadence = Mathf.Clamp(currentBeatInterval * 0.92f, 0.48f, 1.15f);
+        float windupLeadTime = Mathf.Clamp(strikeCadence * 0.68f, 0.34f, 0.72f);
+
+        for (int i = 0; i < strikeCount; i++)
+        {
+            if (!isFighting || currentBossHP <= 0) break;
+
+            bool isAirStrike = ChooseNextSingleLaneIsAir();
+            Vector3 targetZonePos = GetLaneHitZoneWorldPos(isAirStrike);
+            float targetBossY = (isAirStrike ? GetAirLaneY() : GetGroundLaneY()) + bossGroundYOffset;
+
+            float strikeExactTime = Time.time + windupLeadTime;
+            float strikeStartTime = Time.time;
+
+            if (showMeleeTimingRing)
+            {
+                CleanupActiveMeleeIndicator();
+                activeMeleeIndicator = BossMeleeTelegraphIndicator.Spawn(
+                    targetZonePos,
+                    transform.position,
+                    isAirStrike,
+                    windupLeadTime
+                );
+            }
+
+            bool strikeResolved = false;
+            float startStrikeY = transform.position.y;
+            float recoilOffsetX = 0f;
+
+            while (!strikeResolved && isFighting && currentBossHP > 0)
+            {
+                float dt = Time.deltaTime;
+                fightElapsedTime += dt;
+
+                float now = Time.time;
+                float windupProgress = Mathf.Clamp01((now - strikeStartTime) / windupLeadTime);
+
+                // Boss áp sát đúng cao độ làn Air / Ground & vung tay lấy đà trước nhát chém
+                float currentBossY = Mathf.Lerp(startStrikeY, targetBossY, Mathf.SmoothStep(0f, 1f, Mathf.Min(1f, windupProgress * 1.4f)));
+                float swingPullback = Mathf.Sin(windupProgress * Mathf.PI * 0.85f) * 0.55f;
+                recoilOffsetX = Mathf.MoveTowards(recoilOffsetX, 0f, dt * 4.5f);
+
+                transform.position = new Vector3(engageX + swingPullback + recoilOffsetX, currentBossY, 0f);
+                ApplyCupheadRubberHoseMotion(dt);
+
+                if (activeMeleeIndicator != null)
+                {
+                    activeMeleeIndicator.UpdateTelegraph(now, strikeExactTime, windupLeadTime, transform.position);
+                }
+
+                // Kiểm tra input của người chơi
+                if (GameFlowManager.Instance == null || GameFlowManager.Instance.isPlaying)
+                {
+                    bool airPressed = Input.GetKeyDown(airParryKey) || MobileTouchInput.GetLaneDown(true);
+                    bool groundPressed = Input.GetKeyDown(groundParryKey) || MobileTouchInput.GetLaneDown(false);
+
+                    if (airPressed || groundPressed)
+                    {
+                        bool pressedCorrectLane = (isAirStrike && airPressed) || (!isAirStrike && groundPressed);
+                        float signedDiff = now - strikeExactTime;
+                        float absDiff = Mathf.Abs(signedDiff);
+
+                        if (pressedCorrectLane && absDiff <= meleeGoodWindow)
+                        {
+                            strikeResolved = true;
+                            bool isPerfect = absDiff <= meleePerfectWindow;
+                            successfulParries++;
+                            recoilOffsetX = isPerfect ? 0.65f : 0.4f;
+
+                            ResolveMeleeParrySuccess(targetZonePos, isPerfect);
+                        }
+                        else if (pressedCorrectLane && signedDiff < 0f && absDiff <= meleeEarlyMissWindow)
+                        {
+                            // Bấm quá sớm ở vùng đỏ -> MISS
+                            strikeResolved = true;
+                            ResolveMeleeStrikeMissed(targetZonePos, engageX, targetBossY);
+                        }
+                        else if (!pressedCorrectLane && absDiff <= meleeGoodWindow)
+                        {
+                            // Bấm sai làn (trên/dưới) ngay lúc đòn đánh tới -> MISS
+                            strikeResolved = true;
+                            ResolveMeleeStrikeMissed(targetZonePos, engageX, targetBossY);
+                        }
+                    }
+                }
+
+                // Quá cửa sổ đỡ đòn mà người chơi chưa bấm -> Boss chém trúng Player
+                if (!strikeResolved && now > strikeExactTime + meleeGoodWindow)
+                {
+                    strikeResolved = true;
+                    ResolveMeleeStrikeMissed(targetZonePos, engageX, targetBossY);
+                }
+
+                yield return null;
+            }
+
+            CleanupActiveMeleeIndicator();
+
+            if (!isFighting || currentBossHP <= 0) break;
+
+            // Khoảng nghỉ ngắn giữa 2 nhát chém trong chuỗi
+            float postStrikeRest = Mathf.Max(0.12f, strikeCadence - windupLeadTime);
+            float restElapsed = 0f;
+            while (restElapsed < postStrikeRest && isFighting && currentBossHP > 0)
+            {
+                float dt = Time.deltaTime;
+                restElapsed += dt;
+                fightElapsedTime += dt;
+                recoilOffsetX = Mathf.MoveTowards(recoilOffsetX, 0f, dt * 5f);
+                transform.position = new Vector3(engageX + recoilOffsetX, transform.position.y, 0f);
+                ApplyCupheadRubberHoseMotion(dt);
+                yield return null;
+            }
+        }
+
+        CleanupActiveMeleeIndicator();
+
+        // 4. Kết thúc chuỗi cận chiến: Boss bị đánh văng vòng cung ngược về vị trí cũ bên phải
+        if (isFighting && currentBossHP > 0)
+        {
+            if (successfulParries > 0)
+            {
+                PlayBossEvent(parryEvent);
+                RoarShockwave.Spawn(transform.position, VintageGold, 13f, 0.42f);
+            }
+
+            float kbElapsed = 0f;
+            float safeKbDur = Mathf.Max(0.2f, meleeKnockbackDuration);
+            Vector3 kbStart = transform.position;
+            Vector3 kbEnd = new Vector3(bossRestX, groundBossY, 0f);
+
+            while (kbElapsed < safeKbDur && isFighting && currentBossHP > 0)
+            {
+                float dt = Time.deltaTime;
+                kbElapsed += dt;
+                fightElapsedTime += dt;
+
+                float p = Mathf.Clamp01(kbElapsed / safeKbDur);
+                float easeOut = 1f - Mathf.Pow(1f - p, 3f);
+                float arcY = Mathf.Sin(p * Mathf.PI) * 1.35f;
+
+                Vector3 nextPos = Vector3.Lerp(kbStart, kbEnd, easeOut);
+                nextPos.y += arcY;
+                transform.position = nextPos;
+                ApplyCupheadRubberHoseMotion(dt);
+                yield return null;
+            }
+
+            transform.position = kbEnd;
+            squashImpulse = 0.16f;
+        }
+
+        isInMeleeRush = false;
+        if (ActiveMeleeBoss == this) ActiveMeleeBoss = null;
+    }
+
+    private void ResolveMeleeParrySuccess(Vector3 zonePos, bool isPerfect)
+    {
+        string label = isPerfect ? "PERFECT!" : "GOOD";
+        Color popupColor = isPerfect
+            ? new Color(1f, 0.85f, 0.1f, 1f)
+            : new Color(0.2f, 0.95f, 0.45f, 1f);
+        int points = isPerfect ? 150 : 80;
+
+        HitZone.SpawnFloatingJudgement(zonePos + Vector3.up * 0.95f, label, popupColor);
+
+        if (ScoreManager.Instance != null)
+        {
+            ScoreManager.Instance.RegisterHit(isPerfect ? HitJudgmentType.Perfect : HitJudgmentType.Good, points);
+        }
+
+        if (PlayerHealth.Instance != null)
+        {
+            PlayerHealth.Instance.NotifySuccessfulHit();
+        }
+
+        PlayBossEvent(parryEvent);
+        if (isPerfect)
+        {
+            TriggerParryHitstop();
+        }
+
+        Vector3 clashPoint = Vector3.Lerp(zonePos, transform.position, 0.45f);
+        RoarShockwave.Spawn(clashPoint, popupColor, isPerfect ? 8.5f : 6.0f, 0.3f);
+
+        GameObject sparkObj = new GameObject("MeleeParrySpark");
+        sparkObj.transform.position = clashPoint;
+        BossExplosionBurstFX fx = sparkObj.AddComponent<BossExplosionBurstFX>();
+        fx.Play(isPerfect ? 0.85f : 0.6f);
+
+        TakeBossDamage(1);
+    }
+
+    private void ResolveMeleeStrikeMissed(Vector3 zonePos, float engageX, float targetBossY)
+    {
+        Color missColor = new Color(1f, 0.25f, 0.25f, 1f);
+        HitZone.SpawnFloatingJudgement(zonePos + Vector3.up * 0.95f, "MISS", missColor);
+
+        if (ScoreManager.Instance != null)
+        {
+            ScoreManager.Instance.RegisterMiss();
+        }
+
+        // Boss vung đòn chém tới trước và trừ máu Player
+        transform.position = new Vector3(engageX - 0.55f, targetBossY, 0f);
+        squashImpulse = -0.2f;
+
+        if (PlayerHealth.Instance != null)
+        {
+            PlayerHealth.Instance.TakeDamage(1);
+        }
+    }
+
+    private void CleanupActiveMeleeIndicator()
+    {
+        if (activeMeleeIndicator != null)
+        {
+            Destroy(activeMeleeIndicator.gameObject);
+            activeMeleeIndicator = null;
         }
     }
 
@@ -1662,6 +2027,9 @@ public class BossController : MonoBehaviour
         if (currentBossHP <= 0)
         {
             isFighting = false;
+            isInMeleeRush = false;
+            if (ActiveMeleeBoss == this) ActiveMeleeBoss = null;
+            CleanupActiveMeleeIndicator();
             StopAllCoroutines();
 
             if (bossSprite != null) bossSprite.color = originalColor;
@@ -1695,6 +2063,8 @@ public class BossController : MonoBehaviour
 
     private void PrepareBossForKnockoutState()
     {
+        CleanupActiveMeleeIndicator();
+
         BossProjectile[] remainingBullets = FindObjectsByType<BossProjectile>(FindObjectsSortMode.None);
         foreach (var b in remainingBullets)
         {
@@ -1930,9 +2300,155 @@ public class BossController : MonoBehaviour
 
     void OnDestroy()
     {
+        if (ActiveMeleeBoss == this) ActiveMeleeBoss = null;
+        CleanupActiveMeleeIndicator();
         StopSiren();
         if (runtimeWarningRoot != null) Destroy(runtimeWarningRoot);
         if (runtimeBossBannerRoot != null) Destroy(runtimeBossBannerRoot);
+    }
+}
+
+/// <summary>
+/// Vòng tròn thu nhỏ báo nhịp đòn cận chiến của Boss ngay trên HitZone (kiểu Muse Dash)
+/// </summary>
+public class BossMeleeTelegraphIndicator : MonoBehaviour
+{
+    private static Sprite cachedRingSprite;
+    private static Sprite cachedCoreSprite;
+
+    private Transform shrinkingRing;
+    private SpriteRenderer shrinkingSr;
+    private SpriteRenderer targetSr;
+    private LineRenderer slashLine;
+
+    public static BossMeleeTelegraphIndicator Spawn(Vector3 zonePos, Vector3 bossPos, bool isAirLane, float leadDuration)
+    {
+        GameObject obj = new GameObject("BossMeleeTelegraph");
+        obj.transform.position = new Vector3(zonePos.x, zonePos.y, 0f);
+        BossMeleeTelegraphIndicator indicator = obj.AddComponent<BossMeleeTelegraphIndicator>();
+        indicator.Init(zonePos, bossPos, isAirLane);
+        return indicator;
+    }
+
+    private void Init(Vector3 zonePos, Vector3 bossPos, bool isAirLane)
+    {
+        Color laneBaseColor = isAirLane
+            ? new Color(1f, 0.35f, 0.85f, 0.9f)
+            : new Color(1f, 0.65f, 0.15f, 0.9f);
+
+        // Vòng đích cố định ở tâm HitZone
+        GameObject targetObj = new GameObject("TargetBeatRing");
+        targetObj.transform.SetParent(transform, false);
+        targetObj.transform.localScale = Vector3.one * 1.15f;
+        targetSr = targetObj.AddComponent<SpriteRenderer>();
+        targetSr.sprite = GetRingSprite();
+        targetSr.color = new Color(laneBaseColor.r, laneBaseColor.g, laneBaseColor.b, 0.55f);
+        targetSr.sortingOrder = 30;
+
+        // Vòng thu nhỏ tiến vào tâm đúng thời điểm chém
+        GameObject shrinkObj = new GameObject("ShrinkingBeatRing");
+        shrinkObj.transform.SetParent(transform, false);
+        shrinkObj.transform.localScale = Vector3.one * 2.75f;
+        shrinkingRing = shrinkObj.transform;
+        shrinkingSr = shrinkObj.AddComponent<SpriteRenderer>();
+        shrinkingSr.sprite = GetRingSprite();
+        shrinkingSr.color = laneBaseColor;
+        shrinkingSr.sortingOrder = 31;
+
+        // Tâm sáng nhỏ ở giữa
+        GameObject dotObj = new GameObject("CenterDot");
+        dotObj.transform.SetParent(transform, false);
+        dotObj.transform.localScale = Vector3.one * 0.38f;
+        SpriteRenderer dotSr = dotObj.AddComponent<SpriteRenderer>();
+        dotSr.sprite = GetCoreSprite();
+        dotSr.color = new Color(1f, 0.92f, 0.35f, 0.95f);
+        dotSr.sortingOrder = 32;
+
+        // Đường báo hướng chém từ Boss sang HitZone
+        slashLine = gameObject.AddComponent<LineRenderer>();
+        slashLine.positionCount = 2;
+        slashLine.startWidth = 0.08f;
+        slashLine.endWidth = 0.16f;
+        slashLine.useWorldSpace = true;
+        slashLine.sortingOrder = 29;
+        slashLine.material = new Material(Shader.Find("Sprites/Default"));
+        slashLine.startColor = new Color(1f, 0.25f, 0.25f, 0.25f);
+        slashLine.endColor = new Color(1f, 0.85f, 0.2f, 0.85f);
+        slashLine.SetPosition(0, bossPos);
+        slashLine.SetPosition(1, zonePos);
+    }
+
+    public void UpdateTelegraph(float currentTime, float strikeTime, float leadDuration, Vector3 currentBossPos)
+    {
+        float remaining = strikeTime - currentTime;
+        float progress = 1f - Mathf.Clamp01(remaining / Mathf.Max(0.05f, leadDuration));
+
+        if (shrinkingRing != null)
+        {
+            float scale = remaining >= 0f
+                ? Mathf.Lerp(2.75f, 1.15f, progress)
+                : Mathf.Lerp(1.15f, 0.75f, Mathf.Clamp01(-remaining / 0.18f));
+            shrinkingRing.localScale = Vector3.one * scale;
+        }
+
+        if (shrinkingSr != null)
+        {
+            // Đổi sang màu vàng rực khi tiến sát cửa sổ PERFECT
+            if (Mathf.Abs(remaining) <= 0.13f)
+            {
+                shrinkingSr.color = new Color(1f, 0.9f, 0.15f, 1f);
+            }
+        }
+
+        if (slashLine != null)
+        {
+            slashLine.SetPosition(0, currentBossPos);
+            slashLine.SetPosition(1, transform.position);
+        }
+    }
+
+    private static Sprite GetRingSprite()
+    {
+        if (cachedRingSprite != null) return cachedRingSprite;
+
+        int size = 128;
+        Texture2D tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+        float center = size * 0.5f;
+
+        for (int y = 0; y < size; y++)
+        {
+            for (int x = 0; x < size; x++)
+            {
+                float dist = Vector2.Distance(new Vector2(x, y), new Vector2(center, center)) / center;
+                float ringAlpha = Mathf.Clamp01(1f - Mathf.Abs(dist - 0.86f) / 0.12f);
+                tex.SetPixel(x, y, new Color(1f, 1f, 1f, ringAlpha));
+            }
+        }
+        tex.Apply();
+        cachedRingSprite = Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 64f);
+        return cachedRingSprite;
+    }
+
+    private static Sprite GetCoreSprite()
+    {
+        if (cachedCoreSprite != null) return cachedCoreSprite;
+
+        int size = 64;
+        Texture2D tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+        float center = size * 0.5f;
+
+        for (int y = 0; y < size; y++)
+        {
+            for (int x = 0; x < size; x++)
+            {
+                float dist = Vector2.Distance(new Vector2(x, y), new Vector2(center, center)) / center;
+                float alpha = Mathf.Clamp01(1f - dist);
+                tex.SetPixel(x, y, new Color(1f, 1f, 1f, alpha));
+            }
+        }
+        tex.Apply();
+        cachedCoreSprite = Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 64f);
+        return cachedCoreSprite;
     }
 }
 

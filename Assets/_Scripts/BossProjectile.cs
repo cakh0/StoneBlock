@@ -9,7 +9,7 @@ public class BossProjectile : MonoBehaviour
     public float reflectSpeedMultiplier = 1.45f;
     [Tooltip("Tốc độ tối thiểu khi đạn bay ngược về Boss")]
     public float minReflectSpeed = 14f;
-    [Tooltip("Bán kính bắt Parry (tự đồng bộ theo greatRange của HitZone nếu tìm thấy)")]
+    [Tooltip("Bán kính bắt Parry (tự đồng bộ theo goodRange của HitZone nếu tìm thấy)")]
     public float parryWindowRadius = 1.75f;
     [Tooltip("Khoảng cách chạm Boss để kích nổ và gây sát thương")]
     public float bossImpactRadius = 0.85f;
@@ -20,12 +20,15 @@ public class BossProjectile : MonoBehaviour
     private static Transform cachedGroundHitZone;
     private static float cachedAirParryRadius = -1f;
     private static float cachedGroundParryRadius = -1f;
+    private static float cachedAirPerfectRadius = 0.85f;
+    private static float cachedGroundPerfectRadius = 0.85f;
 
     private float moveSpeed;
     private bool isParryable;
     private bool isReflected = false;
     private bool isAirLane;
     private bool hasResolvedPlayerPass = false;
+    private float perfectWindowRadius = 0.85f;
 
     private Transform playerTransform;
     private Transform bossTransform;
@@ -41,6 +44,8 @@ public class BossProjectile : MonoBehaviour
         cachedGroundHitZone = null;
         cachedAirParryRadius = -1f;
         cachedGroundParryRadius = -1f;
+        cachedAirPerfectRadius = 0.85f;
+        cachedGroundPerfectRadius = 0.85f;
     }
 
     void Awake()
@@ -104,13 +109,15 @@ public class BossProjectile : MonoBehaviour
                 {
                     cachedAirHitZone = zoneObj.transform;
                     HitZone hz = zoneObj.GetComponent<HitZone>();
-                    cachedAirParryRadius = hz != null ? hz.greatRange : parryWindowRadius;
+                    cachedAirParryRadius = hz != null ? hz.goodRange : parryWindowRadius;
+                    cachedAirPerfectRadius = hz != null ? hz.perfectRange : 0.85f;
                 }
             }
 
             hitZoneTransform = cachedAirHitZone;
             if (cachedAirParryRadius > 0f)
                 parryWindowRadius = cachedAirParryRadius;
+            perfectWindowRadius = cachedAirPerfectRadius;
         }
         else
         {
@@ -121,13 +128,15 @@ public class BossProjectile : MonoBehaviour
                 {
                     cachedGroundHitZone = zoneObj.transform;
                     HitZone hz = zoneObj.GetComponent<HitZone>();
-                    cachedGroundParryRadius = hz != null ? hz.greatRange : parryWindowRadius;
+                    cachedGroundParryRadius = hz != null ? hz.goodRange : parryWindowRadius;
+                    cachedGroundPerfectRadius = hz != null ? hz.perfectRange : 0.85f;
                 }
             }
 
             hitZoneTransform = cachedGroundHitZone;
             if (cachedGroundParryRadius > 0f)
                 parryWindowRadius = cachedGroundParryRadius;
+            perfectWindowRadius = cachedGroundPerfectRadius;
         }
     }
 
@@ -145,11 +154,39 @@ public class BossProjectile : MonoBehaviour
         transform.position += Vector3.left * (moveSpeed * Time.deltaTime);
         transform.rotation = Quaternion.identity;
 
-        bool parryInputPressed = Input.GetKeyDown(parryKey) || MobileTouchInput.GetLaneDown(isAirLane);
-        if (isParryable && parryInputPressed && IsClosestInParryWindow())
+        // Không tranh chấp phím bấm khi Boss đang trong pha áp sát cận chiến
+        if (!BossController.IsAnyBossInMeleeRush)
         {
-            ReflectTowardsBoss();
-            return;
+            bool parryInputPressed = Input.GetKeyDown(parryKey) || MobileTouchInput.GetLaneDown(isAirLane);
+            if (isParryable && parryInputPressed && IsClosestInParryWindow())
+            {
+                float zoneX = GetHitZoneX();
+                float distX = Mathf.Abs(transform.position.x - zoneX);
+                bool isPerfect = distX <= perfectWindowRadius;
+
+                Vector3 popupPos = (hitZoneTransform != null ? hitZoneTransform.position : transform.position) + Vector3.up * 0.9f;
+                HitZone.SpawnFloatingJudgement(
+                    popupPos,
+                    isPerfect ? "PERFECT!" : "GOOD",
+                    isPerfect ? new Color(1f, 0.85f, 0.1f, 1f) : new Color(0.2f, 0.95f, 0.45f, 1f)
+                );
+
+                if (ScoreManager.Instance != null)
+                {
+                    ScoreManager.Instance.RegisterHit(
+                        isPerfect ? HitJudgmentType.Perfect : HitJudgmentType.Good,
+                        isPerfect ? 100 : 50
+                    );
+                }
+
+                if (PlayerHealth.Instance != null)
+                {
+                    PlayerHealth.Instance.NotifySuccessfulHit();
+                }
+
+                ReflectTowardsBoss();
+                return;
+            }
         }
 
         CheckPlayerCollisionOrMiss();
@@ -182,9 +219,6 @@ public class BossProjectile : MonoBehaviour
         return true;
     }
 
-    /// <summary>
-    /// Flip sprite đạn sang phải và phóng thẳng về phía Boss (không tạo effect).
-    /// </summary>
     public void ReflectTowardsBoss()
     {
         if (isReflected) return;
@@ -265,7 +299,11 @@ public class BossProjectile : MonoBehaviour
             if (dx <= 0.55f && dy <= 0.75f)
             {
                 hasResolvedPlayerPass = true;
-                playerTransform.gameObject.SendMessage("TakeDamage", 1, SendMessageOptions.DontRequireReceiver);
+                if (PlayerHealth.Instance != null)
+                    PlayerHealth.Instance.TakeDamage(1);
+                else
+                    playerTransform.gameObject.SendMessage("TakeDamage", 1, SendMessageOptions.DontRequireReceiver);
+
                 Destroy(gameObject);
                 return;
             }
@@ -303,7 +341,11 @@ public class BossProjectile : MonoBehaviour
         if (other.CompareTag("Player"))
         {
             hasResolvedPlayerPass = true;
-            other.gameObject.SendMessage("TakeDamage", 1, SendMessageOptions.DontRequireReceiver);
+            if (PlayerHealth.Instance != null)
+                PlayerHealth.Instance.TakeDamage(1);
+            else
+                other.gameObject.SendMessage("TakeDamage", 1, SendMessageOptions.DontRequireReceiver);
+
             Destroy(gameObject);
         }
     }

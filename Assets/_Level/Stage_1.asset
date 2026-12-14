@@ -41,6 +41,11 @@ MonoBehaviour:
   doubleNoteChance: 0.05
   streamBurstChance: 0.15
   autoScaleDifficultyByStage: 1
+  enableMeleeRush: 1
+  shotsBeforeMeleeRush: 10
+  meleeRushChance: 0.55
+  meleeStrikesMin: 3
+  meleeStrikesMax: 5
   maxHP: 50
   fireInterval: 1.25
   bulletSpeed: 8.5

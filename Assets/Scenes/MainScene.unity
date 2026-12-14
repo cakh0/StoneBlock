@@ -1129,7 +1129,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: e19a2f3da773db24e873dc7c87d8df0b, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::CupheadTutorialPopup
-  showFrequency: 1
+  showFrequency: 0
   autoShowOnFirstMainScene: 1
   mainSceneName: MainScene
   gameplaySceneName: MainGameplay
@@ -1137,7 +1137,7 @@ MonoBehaviour:
   mainRibbonTitle: HOW TO PLAY
   tutorialSteps: []
   flipAllBossSpritesX: 1
-  defaultBossParrySprite: {fileID: 0}
+  defaultBossParrySprite: {fileID: 7866593815596180758, guid: 55ea7c51446c15a45a2d1e9049428ab8, type: 3}
   bossParryTutorials: []
   fadeInDuration: 0.22
   fadeOutDuration: 0.16

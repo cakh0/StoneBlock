@@ -164,14 +164,13 @@ public class PlayerAction : MonoBehaviour
 
     void Update()
     {
-        // Bắt phím trực tiếp làm lớp dự phòng nếu HitZone chưa nối kịp
         if (GameFlowManager.Instance == null || GameFlowManager.Instance.isPlaying)
         {
-            if (Input.GetKeyDown(airKey))
+            if (Input.GetKeyDown(airKey) || MobileTouchInput.GetLaneDown(true))
             {
                 AttackAir();
             }
-            else if (Input.GetKeyDown(groundKey))
+            else if (Input.GetKeyDown(groundKey) || MobileTouchInput.GetLaneDown(false))
             {
                 AttackGround();
             }
@@ -273,7 +272,6 @@ public class PlayerAction : MonoBehaviour
         currentState = PlayerMoveState.Idle;
     }
 
-    // Khi ấn HitZone_Air (F): lao vào giữa ô tròn HitZone_Air, đổi Sprite Air, lóe hiệu ứng rồi rơi về vị trí gốc
     public void AttackAir()
     {
         if (lastActionFrame == Time.frameCount) return;
@@ -293,7 +291,6 @@ public class PlayerAction : MonoBehaviour
         SpawnAttackBurst(airStartPos + cachedVisualDelta, new Color(0.35f, 0.9f, 1f, 0.9f));
     }
 
-    // Khi ấn HitZone_Ground (J): lao vào giữa ô tròn HitZone_Ground, đổi Sprite Ground, lóe hiệu ứng rồi lùi về vị trí gốc
     public void AttackGround()
     {
         if (lastActionFrame == Time.frameCount) return;
